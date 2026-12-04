@@ -15,6 +15,10 @@ Muoto perustuu [Keep a Changelogiin](https://keepachangelog.com/fi/1.0.0/), ja v
 - `--auth` ei enää väitä kirjautumisen olevan tarpeeton, kun palvelin vastaa 403: uusi huomio `AUTH_FORBIDDEN` kertoo eston.
 - JSON-ulostulo muuttuu: uusi tunnus `AUTH_FORBIDDEN` korvaa 403-tilassa tunnuksen `AUTH_NOT_REQUIRED`. Jos käsittelet `--auth --json` -ulostuloa koneellisesti, päivitä tunnuksen tarkistus.
 
+### Turvallisuus
+
+- Haavoittuvat riippuvuudet päivitetty `package-lock.json`issa (`npm audit fix`, `package.json` ennallaan): `cross-spawn` 7.0.6 → 7.1.2 (kriittinen, GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh), `hono` 4.13.13 → 4.13.23 ja `@hono/node-server` 2.1.5 → 2.1.11 (kohtalainen). CI:n `npm audit --omit=dev --audit-level=high` -vaihe kaatui `cross-spawn`in takia, mikä pysäytti myös Dependabot-PR:t #45–#47.
+
 ## [0.5.0] - 2026-11-02
 
 ### Lisätty
