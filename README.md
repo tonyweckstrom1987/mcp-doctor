@@ -116,6 +116,7 @@ Fields: `tool` (required), `arguments` (default `{}`), `expectError` (default `f
 | `SCHEMA_REQUIRED_INVALID` / `SCHEMA_REQUIRED_UNKNOWN` | error | `required` is not a list of strings / names a property that does not exist |
 | `SCHEMA_PROP_DESC_MISSING` | warning | a property has no description |
 | `SCHEMA_PROP_UNTYPED` | warning | a property has none of `type`/`enum`/`const`/`$ref`/`anyOf`/`oneOf`/`allOf` |
+| `SCHEMA_TYPE_UNKNOWN` | error | (not in 0.5.0) a `type` at any level is not a JSON Schema type name (typo such as `strng`, `int`, `float`, or an empty list) |
 | `SCHEMA_ARRAY_ITEMS_MISSING` | warning | an array property has no `items` (at any level); for example Gemini and OpenAI strict mode reject such schemas |
 | `SCHEMA_NESTED_DESC_MISSING` / `SCHEMA_NESTED_PROP_UNTYPED` | info | a property inside a nested object, array item or `anyOf`/`oneOf`/`allOf` branch has no description / type. The path is in the message, e.g. `entities[].name` |
 | `TOOL_TOKENS_HIGH` | info | a single tool definition costs an estimated more than 1,000 tokens |

@@ -201,4 +201,50 @@ describe("lintTools", () => {
       expect(f.length).toBeLessThanOrEqual(1);
     });
   });
+
+  describe("SCHEMA_TYPE_UNKNOWN", () => {
+    const withProp = (prop: unknown) => [{ ...good, inputSchema: { type: "object", properties: { x: prop } } }];
+
+    it("tunnistaa kirjoitusvirheen tyyppinimessä virheenä", () => {
+      const f = lintTools(withProp({ type: "strng", description: "x" }));
+      expect(f).toEqual([expect.objectContaining({ id: "SCHEMA_TYPE_UNKNOWN", severity: "error" })]);
+      expect(f[0].message).toContain("'x'");
+      expect(f[0].message).toContain('"strng"');
+    });
+
+    it("hyväksyy kaikki seitsemän tyyppinimeä ja niiden listan", () => {
+      for (const t of ["string", "number", "integer", "boolean", "object", "array", "null"]) {
+        const def = t === "array" ? { type: t, items: { type: "string" }, description: "x" } : { type: t, description: "x" };
+        expect(ids(withProp(def))).toEqual([]);
+      }
+      expect(ids(withProp({ type: ["string", "null"], description: "x" }))).toEqual([]);
+    });
+
+    it("listassa nimeää vain tuntemattomat, tyhjä lista ja muu kuin merkkijono ovat virheitä", () => {
+      const f = lintTools(withProp({ type: ["string", "int"], description: "x" }));
+      expect(f.map((y) => y.id)).toEqual(["SCHEMA_TYPE_UNKNOWN"]);
+      expect(f[0].message).toContain('"int"');
+      expect(f[0].message).not.toContain('"string"');
+      expect(ids(withProp({ type: [], description: "x" }))).toEqual(["SCHEMA_TYPE_UNKNOWN"]);
+      expect(ids(withProp({ type: 5, description: "x" }))).toEqual(["SCHEMA_TYPE_UNKNOWN"]);
+      expect(ids(withProp({ type: ["string", 3], description: "x" }))).toEqual(["SCHEMA_TYPE_UNKNOWN"]);
+    });
+
+    it("tarkistaa sisäkkäiset objektit, taulukon alkiot ja anyOf-haarat", () => {
+      const nested = lintTools(withProp({ type: "object", description: "x", properties: { y: { type: "float", description: "y" } } }));
+      expect(nested.map((y) => [y.id, y.severity])).toEqual([["SCHEMA_TYPE_UNKNOWN", "error"]]);
+      expect(nested[0].message).toContain("'x.y'");
+      const items = lintTools(withProp({ type: "array", description: "x", items: { type: "bool" } }));
+      expect(items.map((y) => y.id)).toEqual(["SCHEMA_TYPE_UNKNOWN"]);
+      expect(items[0].message).toContain("'x[]'");
+      const branch = lintTools(withProp({ description: "x", anyOf: [{ type: "string" }, { type: "nul" }] }));
+      expect(branch.map((y) => y.id)).toEqual(["SCHEMA_TYPE_UNKNOWN"]);
+      expect(branch[0].message).toContain("anyOf[1]");
+    });
+
+    it("ei koske kenttiin ilman type-avainta", () => {
+      expect(ids(withProp({ enum: ["a", "b"], description: "x" }))).toEqual([]);
+      expect(ids(withProp({ $ref: "#/defs/a", description: "x" }))).toEqual([]);
+    });
+  });
 });
