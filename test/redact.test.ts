@@ -57,4 +57,40 @@ describe("redactArgs: salaisuudet peitetään tulostettavasta komennosta", () =>
     redactArgs(argv);
     expect(argv).toEqual(["node", "s.js", "--token", "abc"]);
   });
+  it.each([
+    [["node", "s.js", "https://app.example.com/cb#access_token=abc123&type=bearer"], "node s.js https://app.example.com/cb#***"],
+    [["node", "s.js", "--url=https://api.example.com/v1?key=abc123#sig=abc123"], "node s.js --url=https://api.example.com/v1?***#***"],
+    [["env", "CALLBACK=https://u:pw1@h.example.com/x#tok=abc123", "node", "s.js"], "env CALLBACK=https://***@h.example.com/x#*** node s.js"],
+  ])("URL:n fragmentti peitetään (esim. OAuthin #access_token): %j", (argv, expected) => {
+    const joined = redactArgs(argv).join(" ");
+    expect(joined).toBe(expected);
+    for (const secret of ["abc123", "pw1"]) expect(joined).not.toContain(secret);
+  });
+
+  it.each([
+    [["npx", "srv", "--config", '{"apiKey":"abc123","region":"eu"}'], 'npx srv --config {"apiKey":"***","region":"eu"}'],
+    [["npx", "srv", '--config={"auth":{"user":"u","pass":"abc123"},"port":3000}'], 'npx srv --config={"auth":"***","port":3000}'],
+    [["node", "s.js", "SETTINGS={\"servers\": [{\"url\": \"https://u:abc123@h.example.com/\", \"token\": 42}]}"], 'node s.js SETTINGS={"servers":[{"url":"https://***@h.example.com/","token":"***"}]}'],
+    [["node", "s.js", '[{"client_secret":"abc123"}]'], 'node s.js [{"client_secret":"***"}]'],
+  ])("JSON-argumentin salaiset avaimet peitetään: %j", (argv, expected) => {
+    const joined = redactArgs(argv).join(" ");
+    expect(joined).toBe(expected);
+    expect(joined).not.toContain("abc123");
+  });
+
+  it.each([
+    [["npx", "srv", "--config", '{ "region": "eu", "port": 3000 }']],
+    [["node", "s.js", '{"apiKey": null, "token": ""}']],
+    [["node", "s.js", "{not json"]],
+    [["node", "s.js", "[1, 2]"]],
+  ])("JSON ilman salaisuuksia ja rikkinäinen JSON pysyvät ennallaan: %j", (argv) => {
+    expect(redactArgs(argv)).toEqual(argv);
+  });
+
+  it("syvä JSON ei kaada peittoa, ja liian syvä osa peitetään kokonaan", () => {
+    let deep = '"abc123"';
+    for (let i = 0; i < 40; i++) deep = `[${deep}]`;
+    const out = redactArgs(["node", "s.js", deep]).join(" ");
+    expect(out).not.toContain("abc123");
+  });
 });

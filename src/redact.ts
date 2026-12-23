@@ -5,7 +5,9 @@
  * Peitetään:
  *  - salaiselta kuulostavan lipun arvo: `--token xyz`, `--api-key=xyz` (vain pitkät liput: lyhyet kuten `-p` ovat monitulkintaisia)
  *  - ympäristömuuttujamuotoinen sijoitus: `API_KEY=xyz` (esim. `env API_KEY=xyz node server.js`)
- *  - URL:n käyttäjätunnus/salasana ja kyselyparametrit: `https://u:p@host/x?key=1` -> `https://***@host/x?***`
+ *  - URL:n käyttäjätunnus/salasana, kyselyparametrit ja fragmentti: `https://u:p@host/x?key=1#t=2` -> `https://***@host/x?***#***`
+ *    (fragmentissa kulkee esim. OAuthin `#access_token=...`)
+ *  - JSON-muotoinen argumentti: salaiselta kuulostavan avaimen arvo, `--config '{"apiKey":"xyz"}'` -> `{"apiKey":"***"}`
  *  - HTTP-otsakkeen muotoinen arvo salaiselta kuulostavalla nimellä: `Authorization: Bearer xyz` -> `Authorization: ***`
  * URL ja otsake peitetään myös, kun ne on upotettu lipun tai sijoituksen arvoon (`--url=...`, `DATABASE_URL=...`).
  */
@@ -26,10 +28,11 @@ function maskUrl(arg: string): string {
   } catch {
     return arg;
   }
-  if (!u.username && !u.password && !u.search) return arg;
+  if (!u.username && !u.password && !u.search && !u.hash) return arg;
   const auth = u.username || u.password ? `${MASK}@` : "";
   const query = u.search ? `?${MASK}` : "";
-  return `${u.protocol}//${auth}${u.host}${u.pathname}${query}${u.hash}`;
+  const hash = u.hash ? `#${MASK}` : "";
+  return `${u.protocol}//${auth}${u.host}${u.pathname}${query}${hash}`;
 }
 
 function maskHeader(arg: string): string {
@@ -38,8 +41,41 @@ function maskHeader(arg: string): string {
   return `${h[1]}: ${MASK}`;
 }
 
-function maskValue(value: string): string {
+const JSON_MAX_DEPTH = 20;
+
+/** Peittää JSON-arvosta salaiselta kuulostavien avainten arvot kokonaan ja muista merkkijonoista URL- ja otsakesalaisuudet. */
+function maskJson(v: unknown, depth: number): unknown {
+  if (depth > JSON_MAX_DEPTH) return MASK;
+  if (typeof v === "string") return maskUrlOrHeader(v);
+  if (Array.isArray(v)) return v.map((x) => maskJson(x, depth + 1));
+  if (typeof v === "object" && v !== null) {
+    const out: Record<string, unknown> = {};
+    for (const [k, x] of Object.entries(v)) out[k] = looksSecret(k) && x !== null && x !== "" ? MASK : maskJson(x, depth + 1);
+    return out;
+  }
+  return v;
+}
+
+/** Esim. `--config '{"apiKey":"..."}'` (Smitheryn ja monen MCP-palvelimen tapa välittää asetukset). Jos mitään ei peitetty, alkuperäinen muotoilu säilyy. */
+function maskJsonArg(value: string): string | undefined {
+  const t = value.trim();
+  if (!(t.startsWith("{") || t.startsWith("["))) return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(t);
+  } catch {
+    return undefined;
+  }
+  const masked = JSON.stringify(maskJson(parsed, 0));
+  return masked === JSON.stringify(parsed) ? value : masked;
+}
+
+function maskUrlOrHeader(value: string): string {
   return maskHeader(maskUrl(value));
+}
+
+function maskValue(value: string): string {
+  return maskJsonArg(value) ?? maskUrlOrHeader(value);
 }
 
 export function redactArgs(argv: readonly string[]): string[] {
