@@ -93,4 +93,21 @@ describe("redactArgs: salaisuudet peitetään tulostettavasta komennosta", () =>
     const out = redactArgs(["node", "s.js", deep]).join(" ");
     expect(out).not.toContain("abc123");
   });
+
+  it.each([5_000, 50_000])("erittäin syvä JSON (%i tasoa) ei kaada peittoa eikä vuoda avainta (fail closed)", (n) => {
+    const deep = "[".repeat(n) + '{"apiKey":"abc123"}' + "]".repeat(n);
+    const out = redactArgs(["npx", "srv", "--config", deep]).join(" ");
+    expect(out).not.toContain("abc123");
+    expect(out.startsWith("npx srv --config ")).toBe(true);
+  });
+
+  it("erittäin syvä JSON ilman salaisuuksia peitetään liian syvältä osalta eikä kaada", () => {
+    const deep = "[".repeat(5_000) + "1" + "]".repeat(5_000);
+    expect(() => redactArgs(["node", "s.js", deep])).not.toThrow();
+  });
+
+  it("syvä JSON =-muodossa (--config=…) ei vuoda", () => {
+    const deep = "[".repeat(5_000) + '{"token":"abc123"}' + "]".repeat(5_000);
+    expect(redactArgs(["npx", "srv", `--config=${deep}`]).join(" ")).not.toContain("abc123");
+  });
 });

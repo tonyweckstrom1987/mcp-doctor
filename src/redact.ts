@@ -43,31 +43,48 @@ function maskHeader(arg: string): string {
 
 const JSON_MAX_DEPTH = 20;
 
-/** Peittää JSON-arvosta salaiselta kuulostavien avainten arvot kokonaan ja muista merkkijonoista URL- ja otsakesalaisuudet. */
-function maskJson(v: unknown, depth: number): unknown {
-  if (depth > JSON_MAX_DEPTH) return MASK;
-  if (typeof v === "string") return maskUrlOrHeader(v);
-  if (Array.isArray(v)) return v.map((x) => maskJson(x, depth + 1));
+/** Peittää JSON-arvosta salaiselta kuulostavien avainten arvot kokonaan ja muista merkkijonoista URL- ja otsakesalaisuudet. `state.changed` kertoo, peitettiinkö jotain (ei vertailua JSON.stringify(parsed):llä, joka kaatuu syvään JSONiin). */
+function maskJson(v: unknown, depth: number, state: { changed: boolean }): unknown {
+  if (depth > JSON_MAX_DEPTH) {
+    state.changed = true;
+    return MASK;
+  }
+  if (typeof v === "string") {
+    const m = maskUrlOrHeader(v);
+    if (m !== v) state.changed = true;
+    return m;
+  }
+  if (Array.isArray(v)) return v.map((x) => maskJson(x, depth + 1, state));
   if (typeof v === "object" && v !== null) {
     const out: Record<string, unknown> = {};
-    for (const [k, x] of Object.entries(v)) out[k] = looksSecret(k) && x !== null && x !== "" ? MASK : maskJson(x, depth + 1);
+    for (const [k, x] of Object.entries(v)) {
+      if (looksSecret(k) && x !== null && x !== "") {
+        out[k] = MASK;
+        state.changed = true;
+      } else out[k] = maskJson(x, depth + 1, state);
+    }
     return out;
   }
   return v;
 }
 
-/** Esim. `--config '{"apiKey":"..."}'` (Smitheryn ja monen MCP-palvelimen tapa välittää asetukset). Jos mitään ei peitetty, alkuperäinen muotoilu säilyy. */
+/** Esim. `--config '{"apiKey":"..."}'` (Smitheryn ja monen MCP-palvelimen tapa välittää asetukset). Jos mitään ei peitetty, alkuperäinen muotoilu säilyy. Jos jäsennys kaatuu muuhun kuin syntaksivirheeseen (esim. RangeError), koko arvo peitetään (fail closed). */
 function maskJsonArg(value: string): string | undefined {
   const t = value.trim();
   if (!(t.startsWith("{") || t.startsWith("["))) return undefined;
   let parsed: unknown;
   try {
     parsed = JSON.parse(t);
-  } catch {
-    return undefined;
+  } catch (e) {
+    return e instanceof SyntaxError ? undefined : MASK;
   }
-  const masked = JSON.stringify(maskJson(parsed, 0));
-  return masked === JSON.stringify(parsed) ? value : masked;
+  try {
+    const state = { changed: false };
+    const masked = maskJson(parsed, 0, state);
+    return state.changed ? JSON.stringify(masked) : value;
+  } catch {
+    return MASK;
+  }
 }
 
 function maskUrlOrHeader(value: string): string {
