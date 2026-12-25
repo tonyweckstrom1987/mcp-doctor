@@ -350,7 +350,7 @@ HUOMIO   [TOOL_DESC_SHORT] search: kuvaus on hyvin lyhyt (6 merkkiä)
 VIRHE    [SCHEMA_REQUIRED_UNKNOWN] search: pakollinen kenttä 'query' ei ole properties-listassa
 ```
 
-The check skips objects that use `allOf`, `anyOf`, `oneOf` or `$ref`, because the property may be defined there.
+The check skips objects whose property may be defined elsewhere: `allOf`, `anyOf`, `oneOf`, `$ref`, `then`/`else`, `dependentSchemas`, `dependencies`, a non-empty `patternProperties` (the pattern is not run, so a hostile pattern cannot stall the check) or an `additionalProperties` schema. `additionalProperties: false` or `true` does not count: with `false` the required property can never be sent.
 
 **Check:** re-run; the error is gone.
 

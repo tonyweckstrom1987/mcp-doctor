@@ -81,8 +81,14 @@ function lintObject(tool: string, schema: Record<string, unknown>, prefix: strin
     if (!Array.isArray(required) || required.some((r) => typeof r !== "string")) {
       out.push(find("SCHEMA_REQUIRED_INVALID", "error", tool, `required ei ole merkkijonolista${where}`));
     } else {
-      // Kentät voivat tulla allOf/anyOf/oneOf/$ref-rakenteen kautta: silloin properties-lista ei ole koko totuus, eikä puuttuvaa kenttää voi tuomita.
-      const composed = ["allOf", "anyOf", "oneOf", "$ref"].some((k) => k in schema);
+      // Kentät voivat tulla muualtakin kuin properties-listasta, eikä puuttuvaa kenttää silloin voi tuomita:
+      // allOf/anyOf/oneOf/$ref, ehdolliset then/else, dependentSchemas (2020-12) ja dependencies (draft-07),
+      // patternProperties (nimi voi osua kuvioon; kuviota ei ajeta, koska palvelin hallitsee sekä kuviota että nimeä)
+      // ja additionalProperties-skeema (avoin avain–arvo-objekti). additionalProperties: false ei avaa mitään.
+      const composed =
+        ["allOf", "anyOf", "oneOf", "$ref", "then", "else", "dependentSchemas", "dependencies"].some((k) => k in schema) ||
+        (isRecord(schema.patternProperties) && Object.keys(schema.patternProperties).length > 0) ||
+        isRecord(schema.additionalProperties);
       for (const r of required) {
         // Object.hasOwn: perityt avaimet (esim. "constructor") eivät ole kenttiä.
         if (!props || !Object.hasOwn(props, r)) {
