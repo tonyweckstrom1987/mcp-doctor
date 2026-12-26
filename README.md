@@ -114,7 +114,8 @@ Fields: `tool` (required), `arguments` (default `{}`), `expectError` (default `f
 | `TOOL_DESC_MISSING` / `TOOL_DESC_SHORT` | warning / info | description missing / shorter than 20 characters |
 | `SCHEMA_NOT_OBJECT` | error | input schema is missing or its `type` is not `object` |
 | `SCHEMA_REQUIRED_INVALID` / `SCHEMA_REQUIRED_UNKNOWN` | error | `required` is not a list of strings / names a property that does not exist |
-| `SCHEMA_PROP_DESC_MISSING` | warning | a property has no description |
+| `SCHEMA_PROP_DESC_MISSING` | warning | a property has no description (a description in an `anyOf`/`oneOf`/`allOf` branch counts) |
+| `SCHEMA_PROP_DESC_IN_TOOL_DESC` | info | (not in 0.5.0) a property has no description in the schema, but the tool description documents it on its own line (`name: text`), as Python docstrings do |
 | `SCHEMA_PROP_UNTYPED` | warning | a property has none of `type`/`enum`/`const`/`$ref`/`anyOf`/`oneOf`/`allOf` |
 | `SCHEMA_TYPE_UNKNOWN` | error | (not in 0.5.0) a `type` at any level is not a JSON Schema type name (typo such as `strng`, `int`, `float`, or an empty list) |
 | `SCHEMA_ARRAY_ITEMS_MISSING` | warning | an array property has no `items` (at any level); for example Gemini and OpenAI strict mode reject such schemas |
