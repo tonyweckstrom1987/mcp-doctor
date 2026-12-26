@@ -83,6 +83,7 @@ Yhteenveto: 3 virhettä, 4 varoitusta, 0 huomiota -> EPÄONNISTUI
 | `--json` | raportti JSONina |
 | `--strict` | varoituksetkin kaatavat ajon |
 | `--timeout-ms <luku>` | yksittäisen pyynnön aikakatkaisu, oletus 10000, enintään 2147483647 |
+| `--total-timeout-ms <luku>` | (ei versiossa 0.5.0, tulee seuraavaan julkaisuun) kättelyn, työkalulistauksen ja savuajon yhteinen aikaraja, oletuksena ei rajaa. `--auth`-tarkistus ajetaan ennen niitä eikä kuulu rajaan. Kun raja täyttyy, loput savukutsut ohitetaan ja raporttiin tulee `TOTAL_TIMEOUT` |
 | `--env <NIMI>` | välittää ympäristömuuttujan stdio-palvelimelle (toistettava) |
 | `--bearer-env <NIMI>` | HTTP-palvelimen Bearer-token tästä muuttujasta |
 | `--auth` | HTTP-palvelimen OAuth-tarkistus (401, WWW-Authenticate, RFC 9728 ja 8414 -metatiedot, PKCE S256, refresh_token) |
@@ -101,23 +102,28 @@ Poistumiskoodit: `0` kunnossa, `1` löydöksiä (virhe, tai varoitus `--strict`-
 | `TOOLS_LIST_FAILED` | virhe | `tools/list` epäonnistui |
 | `TOOLS_EMPTY` | varoitus | tools-kyky ilmoitettu, mutta lista tyhjä |
 | `TOOLS_PAGINATION_LIMIT` | varoitus | lista jatkui yli 50 sivua, luku keskeytettiin |
+| `TOOLS_PAGINATION_LOOP` | varoitus | palvelin palautti saman `nextCursor`-arvon uudelleen, listaus keskeytettiin |
 | `TOOL_DUPLICATE` | virhe | sama nimi useammin kuin kerran |
 | `TOOL_NAME_INVALID` | virhe | tyhjä, yli 128 merkkiä tai muita merkkejä kuin `A-Z a-z 0-9 _ - .` |
 | `TOOL_NAME_PORTABILITY` | varoitus | ei sovi muotoon `[A-Za-z0-9_-]{1,64}`, jota osa asiakkaista vaatii |
 | `TOOL_DESC_MISSING` / `TOOL_DESC_SHORT` | varoitus / huomio | kuvaus puuttuu / alle 20 merkkiä |
 | `SCHEMA_NOT_OBJECT` | virhe | syöteskeema puuttuu tai sen `type` ei ole `object` |
 | `SCHEMA_REQUIRED_INVALID` / `SCHEMA_REQUIRED_UNKNOWN` | virhe | `required` ei ole merkkijonolista / viittaa kenttään, jota ei ole |
-| `SCHEMA_PROP_DESC_MISSING` | varoitus | kentältä puuttuu kuvaus |
+| `SCHEMA_PROP_DESC_MISSING` | varoitus | kentältä puuttuu kuvaus (kuvaus `anyOf`/`oneOf`/`allOf`-haarassa kelpaa) |
+| `SCHEMA_PROP_DESC_IN_TOOL_DESC` | huomio | (ei versiossa 0.5.0) kentällä ei ole kuvausta skeemassa, mutta työkalun kuvaus kuvaa sen omalla rivillään (`nimi: teksti`), kuten Pythonin docstringit tekevät |
 | `SCHEMA_PROP_UNTYPED` | varoitus | kentällä ei ole `type`/`enum`/`const`/`$ref`/`anyOf`/`oneOf`/`allOf` |
 | `SCHEMA_ARRAY_ITEMS_MISSING` | varoitus | taulukkokentältä puuttuu `items` (millä tahansa tasolla); esim. Gemini ja OpenAI:n strict-tila hylkäävät skeeman |
 | `SCHEMA_NESTED_DESC_MISSING` / `SCHEMA_NESTED_PROP_UNTYPED` | huomio | sisäkkäisen objektin, taulukon alkion tai `anyOf`/`oneOf`/`allOf`-haaran kentältä puuttuu kuvaus / tyyppi. Polku näkyy viestissä, esim. `entities[].name` tai `filter.anyOf[0].name` |
 | `AUTH_*` (`--auth`) | virhe / varoitus / huomio | OAuth: `AUTH_RESOURCE_METADATA_MISSING`, `AUTH_SERVERS_MISSING`, `AUTH_SERVER_METADATA_MISSING`, `AUTH_ENDPOINT_MISSING`, `AUTH_PKCE_S256_MISSING`, `AUTH_INSECURE_URL`, `AUTH_CHECK_FAILED`, `AUTH_RESOURCE_INVALID` (virhe); `AUTH_WWW_AUTHENTICATE_MISSING`, `AUTH_RESOURCE_MISMATCH`, `AUTH_REFRESH_TOKEN_UNSUPPORTED` (varoitus); `AUTH_RESOURCE_METADATA_HINT_MISSING`, `AUTH_REGISTRATION_UNSUPPORTED`, `AUTH_LOGIN_REQUIRED`, `AUTH_NOT_REQUIRED`, `AUTH_OK` (huomio); `AUTH_FORBIDDEN` (huomio, ei versiossa 0.5.0: korvaa `AUTH_NOT_REQUIRED`-tunnuksen, kun palvelin vastaa 403) |
 | `TOOL_TOKENS_HIGH` | huomio | yksittäisen työkalun määrittely vie arviolta yli 1 000 tokenia |
 | `TOOLS_TOKEN_BUDGET_EXCEEDED` | virhe | työkalumäärittelyjen arvioitu yhteiskoko ylittää `--max-tokens`-rajan |
+| `TOOLS_TOKENS_PARTIAL` | varoitus / huomio | (ei versiossa 0.5.0) listaus jäi kesken sivutuksen takia, joten tokeniarvio on alaraja; varoitus, kun `--max-tokens` on annettu |
+| `TOTAL_TIMEOUT` | virhe | (ei versiossa 0.5.0) `--total-timeout-ms` ylittyi; viesti kertoo, mikä vaihe keskeytyi ja mitkä savukutsut ohitettiin |
 | `OUTPUT_SCHEMA_NOT_OBJECT` | virhe | `outputSchema` ei ole `object` |
 | `SMOKE_TOOL_NOT_FOUND` | virhe | savuajotiedosto nimeää työkalun, jota palvelimella ei ole |
 | `SMOKE_TOOL_ERROR` | virhe | työkalu palautti `isError`, vaikka virhettä ei odotettu |
 | `SMOKE_EXPECTED_ERROR` | virhe | odotettu virhe jäi tulematta |
+| `SMOKE_EXPECTED_PROTOCOL_ERROR` | huomio | odotettu virhe tuli JSON-RPC-virheenä eikä `isError`-tuloksena |
 | `SMOKE_CALL_FAILED` | virhe | kutsu epäonnistui (aikakatkaisu, protokollavirhe, `outputSchema`-vaatimus rikottu) |
 | `SMOKE_EMPTY_RESULT` | varoitus | tulos on tyhjä |
 | `SMOKE_SLOW` | varoitus | vastaus kesti yli `maxMs` (oletus 5000) |
