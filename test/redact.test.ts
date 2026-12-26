@@ -58,3 +58,28 @@ describe("redactArgs: salaisuudet peitetään tulostettavasta komennosta", () =>
     expect(argv).toEqual(["node", "s.js", "--token", "abc"]);
   });
 });
+
+describe("redactArgs: nimet, joiden viimeinen osa on key tai pat", () => {
+  it.each([
+    [["env", "OPENAI_KEY=sk-abc123", "node", "s.js"], "env OPENAI_KEY=*** node s.js"],
+    [["env", "GITHUB_PAT=ghp_abc123", "node", "s.js"], "env GITHUB_PAT=*** node s.js"],
+    [["node", "s.js", "--key", "sk-abc123"], "node s.js --key ***"],
+    [["node", "s.js", "--openai-key=sk-abc123"], "node s.js --openai-key=***"],
+    [["node", "s.js", "--github.pat", "ghp_abc123"], "node s.js --github.pat ***"],
+    [["node", "s.js", "-H", "X-Key: sk-abc123"], "node s.js -H X-Key: ***"],
+  ])("peitetään: %j", (argv, expected) => {
+    const joined = redactArgs(argv).join(" ");
+    expect(joined).toBe(expected);
+    expect(joined).not.toContain("abc123");
+  });
+
+  it.each([
+    [["node", "s.js", "--keyboard", "fi"]],
+    [["node", "s.js", "--key-file", "/etc/s.pem"]],
+    [["env", "MONKEY=banana", "node", "s.js"]],
+    [["node", "s.js", "--path", "/srv/data"]],
+    [["env", "SPATIAL=on", "node", "s.js"]],
+  ])("ei osu tavalliseen nimeen: %j", (argv) => {
+    expect(redactArgs(argv)).toEqual(argv);
+  });
+});
