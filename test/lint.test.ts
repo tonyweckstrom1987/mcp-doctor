@@ -177,6 +177,55 @@ describe("lintTools", () => {
     }
   });
 
+  it("required ei anna virhettä, kun kenttä voi tulla patternProperties-, additionalProperties-, then/else- tai dependentSchemas-rakenteesta", () => {
+    const base = { type: "object", properties: { id: { type: "string", description: "tunniste" } }, required: ["id", "label_main"] };
+    const open = [
+      { patternProperties: { "^label_": { type: "string" } } },
+      { additionalProperties: { type: "string" } },
+      { if: { properties: { id: { const: "web" } } }, then: { properties: { label_main: { type: "string" } } } },
+      { if: { properties: { id: { const: "web" } } }, else: { properties: { label_main: { type: "string" } } } },
+      { dependentSchemas: { id: { properties: { label_main: { type: "string" } } } } },
+      { dependencies: { id: { properties: { label_main: { type: "string" } } } } },
+    ];
+    for (const extra of open) {
+      expect(ids([{ ...good, inputSchema: { ...base, ...extra } }])).not.toContain("SCHEMA_REQUIRED_UNKNOWN");
+    }
+  });
+
+  it("required: sisäkkäisen objektin patternProperties hyväksyy kentän samoin kuin ylätasolla", () => {
+    const schema = {
+      type: "object",
+      properties: { tags: { type: "object", description: "tunnisteet", patternProperties: { "^x-": { type: "string" } }, required: ["x-env"] } },
+      required: ["tags"],
+    };
+    expect(ids([{ ...good, inputSchema: schema }])).not.toContain("SCHEMA_REQUIRED_UNKNOWN");
+  });
+
+  it("required on edelleen virhe, kun avoimuus ei ole todellinen: additionalProperties false/true, tyhjä patternProperties tai pelkkä if", () => {
+    const base = { type: "object", properties: { id: { type: "string", description: "tunniste" } }, required: ["id", "extra"] };
+    for (const extra of [
+      { additionalProperties: false },
+      { additionalProperties: true },
+      { patternProperties: {} },
+      { if: { properties: { extra: { type: "string" } } } },
+    ]) {
+      const f = lintTools([{ ...good, inputSchema: { ...base, ...extra } }]);
+      expect(f.find((x) => x.id === "SCHEMA_REQUIRED_UNKNOWN")).toMatchObject({ severity: "error" });
+    }
+  });
+
+  it("virhe: patternProperties-kuviota ei ajeta, joten katastrofaalinen kuvio ei jumita tarkistusta", () => {
+    const schema = {
+      type: "object",
+      properties: {},
+      patternProperties: { "^(a+)+$": { type: "string" }, "[": { type: "string" } },
+      required: ["a".repeat(40) + "!"],
+    };
+    const t0 = Date.now();
+    expect(ids([{ ...good, inputSchema: schema }])).not.toContain("SCHEMA_REQUIRED_UNKNOWN");
+    expect(Date.now() - t0).toBeLessThan(1000);
+  });
+
   it("required: perityt avaimet (constructor) eivät ole kenttiä", () => {
     const schema = { type: "object", properties: { a: { type: "string", description: "kuvaus" } }, required: ["constructor"] };
     expect(ids([{ ...good, inputSchema: schema }])).toContain("SCHEMA_REQUIRED_UNKNOWN");
@@ -299,6 +348,52 @@ describe("lintTools", () => {
       for (let i = 0; i < 50; i++) node = { anyOf: [node, { type: "null" }] };
       const f = lintTools(withProp({ description: "x", ...node }));
       expect(f.length).toBeLessThanOrEqual(1);
+    });
+  });
+
+  describe("SCHEMA_TYPE_UNKNOWN", () => {
+    const withProp = (prop: unknown) => [{ ...good, inputSchema: { type: "object", properties: { x: prop } } }];
+
+    it("tunnistaa kirjoitusvirheen tyyppinimessä virheenä", () => {
+      const f = lintTools(withProp({ type: "strng", description: "x" }));
+      expect(f).toEqual([expect.objectContaining({ id: "SCHEMA_TYPE_UNKNOWN", severity: "error" })]);
+      expect(f[0].message).toContain("'x'");
+      expect(f[0].message).toContain('"strng"');
+    });
+
+    it("hyväksyy kaikki seitsemän tyyppinimeä ja niiden listan", () => {
+      for (const t of ["string", "number", "integer", "boolean", "object", "array", "null"]) {
+        const def = t === "array" ? { type: t, items: { type: "string" }, description: "x" } : { type: t, description: "x" };
+        expect(ids(withProp(def))).toEqual([]);
+      }
+      expect(ids(withProp({ type: ["string", "null"], description: "x" }))).toEqual([]);
+    });
+
+    it("listassa nimeää vain tuntemattomat, tyhjä lista ja muu kuin merkkijono ovat virheitä", () => {
+      const f = lintTools(withProp({ type: ["string", "int"], description: "x" }));
+      expect(f.map((y) => y.id)).toEqual(["SCHEMA_TYPE_UNKNOWN"]);
+      expect(f[0].message).toContain('"int"');
+      expect(f[0].message).not.toContain('"string"');
+      expect(ids(withProp({ type: [], description: "x" }))).toEqual(["SCHEMA_TYPE_UNKNOWN"]);
+      expect(ids(withProp({ type: 5, description: "x" }))).toEqual(["SCHEMA_TYPE_UNKNOWN"]);
+      expect(ids(withProp({ type: ["string", 3], description: "x" }))).toEqual(["SCHEMA_TYPE_UNKNOWN"]);
+    });
+
+    it("tarkistaa sisäkkäiset objektit, taulukon alkiot ja anyOf-haarat", () => {
+      const nested = lintTools(withProp({ type: "object", description: "x", properties: { y: { type: "float", description: "y" } } }));
+      expect(nested.map((y) => [y.id, y.severity])).toEqual([["SCHEMA_TYPE_UNKNOWN", "error"]]);
+      expect(nested[0].message).toContain("'x.y'");
+      const items = lintTools(withProp({ type: "array", description: "x", items: { type: "bool" } }));
+      expect(items.map((y) => y.id)).toEqual(["SCHEMA_TYPE_UNKNOWN"]);
+      expect(items[0].message).toContain("'x[]'");
+      const branch = lintTools(withProp({ description: "x", anyOf: [{ type: "string" }, { type: "nul" }] }));
+      expect(branch.map((y) => y.id)).toEqual(["SCHEMA_TYPE_UNKNOWN"]);
+      expect(branch[0].message).toContain("anyOf[1]");
+    });
+
+    it("ei koske kenttiin ilman type-avainta", () => {
+      expect(ids(withProp({ enum: ["a", "b"], description: "x" }))).toEqual([]);
+      expect(ids(withProp({ $ref: "#/defs/a", description: "x" }))).toEqual([]);
     });
   });
 });

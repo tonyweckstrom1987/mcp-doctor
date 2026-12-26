@@ -350,7 +350,7 @@ HUOMIO   [TOOL_DESC_SHORT] search: kuvaus on hyvin lyhyt (6 merkkiä)
 VIRHE    [SCHEMA_REQUIRED_UNKNOWN] search: pakollinen kenttä 'query' ei ole properties-listassa
 ```
 
-The check skips objects that use `allOf`, `anyOf`, `oneOf` or `$ref`, because the property may be defined there.
+The check skips objects whose property may be defined elsewhere: `allOf`, `anyOf`, `oneOf`, `$ref`, `then`/`else`, `dependentSchemas`, `dependencies`, a non-empty `patternProperties` (the pattern is not run, so a hostile pattern cannot stall the check) or an `additionalProperties` schema. `additionalProperties: false` or `true` does not count: with `false` the required property can never be sent.
 
 **Check:** re-run; the error is gone.
 
@@ -430,6 +430,29 @@ VAROITUS [SCHEMA_PROP_UNTYPED] search: kentällä 'q' ei ole tyyppiä (type/enum
 **Check:** re-run with `--strict`.
 
 **Verified:** yes.
+
+### `SCHEMA_TYPE_UNKNOWN` (error)
+
+**Means:** a property (at any depth, also array items and `anyOf`/`oneOf`/`allOf` branches) has a `type` that is not one of the seven JSON Schema type names: `string`, `number`, `integer`, `boolean`, `object`, `array`, `null`. Usually a typo (`strng`, `int`, `float`, `bool`) or an empty list.
+
+**Why it matters:** the model sees a type it cannot satisfy, and validating clients reject the schema. The property is not untyped, so `SCHEMA_PROP_UNTYPED` does not catch it.
+
+**Before / After:**
+
+```json
+// Before
+{ "limit": { "type": "int", "description": "Max results" } }
+// After
+{ "limit": { "type": "integer", "description": "Max results" } }
+```
+
+```
+VIRHE    [SCHEMA_TYPE_UNKNOWN] search: kentän 'limit' type "int" ei ole JSON Scheman tyyppi (string, number, integer, boolean, object, array, null)
+```
+
+**Check:** re-run; the finding is an error, so it fails the run without `--strict`.
+
+**Verified:** yes (unit tests in `test/lint.test.ts`).
 
 ### `SCHEMA_ARRAY_ITEMS_MISSING` (warning)
 

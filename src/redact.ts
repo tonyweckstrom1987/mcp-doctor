@@ -10,14 +10,19 @@
  *  - JSON-muotoinen argumentti: salaiselta kuulostavan avaimen arvo, `--config '{"apiKey":"xyz"}'` -> `{"apiKey":"***"}`
  *  - HTTP-otsakkeen muotoinen arvo salaiselta kuulostavalla nimellä: `Authorization: Bearer xyz` -> `Authorization: ***`
  * URL ja otsake peitetään myös, kun ne on upotettu lipun tai sijoituksen arvoon (`--url=...`, `DATABASE_URL=...`).
+ * Salaiseksi luetaan myös nimi, jonka viimeinen osa on `key` tai `pat` (`OPENAI_KEY`, `--key`, `--openai-key`, `GITHUB_PAT`).
+ * Osa erotetaan merkeillä `-`, `_` tai `.`, joten `--keyboard`, `MONKEY` ja `--key-file` eivät osu.
  */
 const SECRET_NAME = /(token|secret|passw(or)?d|passwd|pwd|api[-_]?key|apikey|access[-_]?key|private[-_]?key|client[-_]?secret|auth|credential|bearer|cookie|session)/i;
 const MASK = "***";
 /** Tätä lyhyempiä arvoja ei peitetä: ne osuisivat tavalliseen tekstiin (esim. "1", "true", "dev"). */
 export const MIN_KNOWN_SECRET = 8;
 
+/** Nimen viimeinen osa `key` tai `pat` (henkilökohtainen käyttötunniste, esim. GitHubin PAT). */
+const SECRET_SUFFIX = /(^|[-_.])(key|pat)$/i;
+
 function looksSecret(name: string): boolean {
-  return SECRET_NAME.test(name);
+  return SECRET_NAME.test(name) || SECRET_SUFFIX.test(name.replace(/^-+/, ""));
 }
 
 function maskUrl(arg: string): string {

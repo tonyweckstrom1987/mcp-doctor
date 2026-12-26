@@ -117,6 +117,7 @@ Fields: `tool` (required), `arguments` (default `{}`), `expectError` (default `f
 | `SCHEMA_PROP_DESC_MISSING` | warning | a property has no description (a description in an `anyOf`/`oneOf`/`allOf` branch counts) |
 | `SCHEMA_PROP_DESC_IN_TOOL_DESC` | info | (not in 0.5.0) a property has no description in the schema, but the tool description documents it on its own line (`name: text`), as Python docstrings do |
 | `SCHEMA_PROP_UNTYPED` | warning | a property has none of `type`/`enum`/`const`/`$ref`/`anyOf`/`oneOf`/`allOf` |
+| `SCHEMA_TYPE_UNKNOWN` | error | (not in 0.5.0) a `type` at any level is not a JSON Schema type name (typo such as `strng`, `int`, `float`, or an empty list) |
 | `SCHEMA_ARRAY_ITEMS_MISSING` | warning | an array property has no `items` (at any level); for example Gemini and OpenAI strict mode reject such schemas |
 | `SCHEMA_NESTED_DESC_MISSING` / `SCHEMA_NESTED_PROP_UNTYPED` | info | a property inside a nested object, array item or `anyOf`/`oneOf`/`allOf` branch has no description / type. The path is in the message, e.g. `entities[].name` |
 | `TOOL_TOKENS_HIGH` | info | a single tool definition costs an estimated more than 1,000 tokens |
@@ -168,7 +169,7 @@ The check never sends credentials. Note that it also makes unauthenticated GET r
 - The tool starts the command you give it and talks only to that server. The only exception is `--auth`, which also fetches the advertised authorization server's metadata without credentials. No API keys are needed.
 - A stdio server receives only `PATH` and basic variables. Other environment variables are passed only if you name them with `--env`.
 - The Bearer token is read from an environment variable, not from the command line, and it is never printed. The printed target address omits query parameters.
-- In the printed target line of a stdio command, arguments that look secret are masked (`--token`, `--api-key`, `--password`, `NAME_TOKEN=…`, credentials, query parameters and fragments in URLs, secret-looking keys in JSON arguments such as `--config '{"apiKey":"…"}'`). This is a safety net: pass secrets with `--env` rather than on the command line.
+- In the printed target line of a stdio command, arguments that look secret are masked (`--token`, `--api-key`, `--password`, `NAME_TOKEN=…`, names ending in `key` or `pat` such as `OPENAI_KEY=…` or `--key`, credentials, query parameters and fragments in URLs, secret-looking keys in JSON arguments such as `--config '{"apiKey":"…"}'`). This is a safety net: pass secrets with `--env` rather than on the command line.
 - The report contains no tool results, only the first line of an error text (at most 300 characters).
 - A connection error message includes the last stderr text of a stdio server. Values that mcp-doctor itself was given as secrets (the values of `--env` variables and the `--bearer-env` token, 8 characters or longer) are masked as `***` everywhere in the report, including stderr text, error messages, tool error text and server or tool names. Other secrets that your server logs (for example a password read from a file) are not known to the tool and end up in the CI log. Unreleased: on `main`, not in 0.5.0.
 
