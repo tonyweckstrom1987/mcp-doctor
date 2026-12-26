@@ -177,6 +177,55 @@ describe("lintTools", () => {
     }
   });
 
+  it("required ei anna virhettä, kun kenttä voi tulla patternProperties-, additionalProperties-, then/else- tai dependentSchemas-rakenteesta", () => {
+    const base = { type: "object", properties: { id: { type: "string", description: "tunniste" } }, required: ["id", "label_main"] };
+    const open = [
+      { patternProperties: { "^label_": { type: "string" } } },
+      { additionalProperties: { type: "string" } },
+      { if: { properties: { id: { const: "web" } } }, then: { properties: { label_main: { type: "string" } } } },
+      { if: { properties: { id: { const: "web" } } }, else: { properties: { label_main: { type: "string" } } } },
+      { dependentSchemas: { id: { properties: { label_main: { type: "string" } } } } },
+      { dependencies: { id: { properties: { label_main: { type: "string" } } } } },
+    ];
+    for (const extra of open) {
+      expect(ids([{ ...good, inputSchema: { ...base, ...extra } }])).not.toContain("SCHEMA_REQUIRED_UNKNOWN");
+    }
+  });
+
+  it("required: sisäkkäisen objektin patternProperties hyväksyy kentän samoin kuin ylätasolla", () => {
+    const schema = {
+      type: "object",
+      properties: { tags: { type: "object", description: "tunnisteet", patternProperties: { "^x-": { type: "string" } }, required: ["x-env"] } },
+      required: ["tags"],
+    };
+    expect(ids([{ ...good, inputSchema: schema }])).not.toContain("SCHEMA_REQUIRED_UNKNOWN");
+  });
+
+  it("required on edelleen virhe, kun avoimuus ei ole todellinen: additionalProperties false/true, tyhjä patternProperties tai pelkkä if", () => {
+    const base = { type: "object", properties: { id: { type: "string", description: "tunniste" } }, required: ["id", "extra"] };
+    for (const extra of [
+      { additionalProperties: false },
+      { additionalProperties: true },
+      { patternProperties: {} },
+      { if: { properties: { extra: { type: "string" } } } },
+    ]) {
+      const f = lintTools([{ ...good, inputSchema: { ...base, ...extra } }]);
+      expect(f.find((x) => x.id === "SCHEMA_REQUIRED_UNKNOWN")).toMatchObject({ severity: "error" });
+    }
+  });
+
+  it("virhe: patternProperties-kuviota ei ajeta, joten katastrofaalinen kuvio ei jumita tarkistusta", () => {
+    const schema = {
+      type: "object",
+      properties: {},
+      patternProperties: { "^(a+)+$": { type: "string" }, "[": { type: "string" } },
+      required: ["a".repeat(40) + "!"],
+    };
+    const t0 = Date.now();
+    expect(ids([{ ...good, inputSchema: schema }])).not.toContain("SCHEMA_REQUIRED_UNKNOWN");
+    expect(Date.now() - t0).toBeLessThan(1000);
+  });
+
   it("required: perityt avaimet (constructor) eivät ole kenttiä", () => {
     const schema = { type: "object", properties: { a: { type: "string", description: "kuvaus" } }, required: ["constructor"] };
     expect(ids([{ ...good, inputSchema: schema }])).toContain("SCHEMA_REQUIRED_UNKNOWN");
