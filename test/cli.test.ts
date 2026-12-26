@@ -291,3 +291,73 @@ describe("CLI: aikarajan yläraja", () => {
     expect(await main(["--total-timeout-ms", "3000000000", ...good], io)).toBe(0);
   });
 });
+
+describe("CLI: --url-osoitteen tunnukset ja kyselyparametrit eivät päädy tulosteisiin", () => {
+  let http: Server;
+  let base: string;
+  const AVAIN = "kyselyavain-0987654321";
+
+  beforeAll(async () => {
+    // Palvelin kaikuttaa pyynnön osoitteen virhevastauksessa (osa palvelimista tekee näin).
+    http = createServer((req, res) => {
+      res.writeHead(400, { "content-type": "text/plain" }).end(`tuntematon pyyntö ${req.url ?? ""}`);
+    });
+    await new Promise<void>((r) => http.listen(0, "127.0.0.1", r));
+    base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+  });
+
+  afterAll(() => new Promise<void>((r) => http.close(() => r())));
+
+  it.each([
+    ["tunnus ja salasana", "https://kayttaja:salasana-1234567@palvelin.invalid/mcp", "salasana-1234567"],
+    ["pelkkä tunnus", "https://tunnus-abcdefgh@palvelin.invalid/mcp", "tunnus-abcdefgh"],
+    ["lyhyt salasana", "http://u:pw7@127.0.0.1:1/mcp", "pw7"],
+  ])("%s osoitteessa: käyttövirhe (exit 2) ennen yhteyttä, tunnuksia ei tulosteta", async (_n, url, salainen) => {
+    const io = makeIo();
+    expect(await main(["--url", url, "--timeout-ms", "1000"], io)).toBe(2);
+    expect(io.err).toContain("käyttäjätunnusta tai salasanaa");
+    expect(io.out + io.err).not.toContain(salainen);
+  });
+
+  it("tunnukset ja --auth: käyttövirhe, kirjautumatonta pyyntöä ei lähetetä eikä salasanaa tulosteta", async () => {
+    const io = makeIo();
+    expect(await main(["--url", `http://u:salasana-1234567@${base.slice("http://".length)}/mcp`, "--auth", "--json"], io)).toBe(2);
+    expect(io.out + io.err).not.toContain("salasana-1234567");
+  });
+
+  it("jäsentymätön osoite, jossa on '@': osoitetta ei toisteta", async () => {
+    const io = makeIo();
+    expect(await main(["--url", "https://u:salasana-1234567@palvelin:eiportti/mcp"], io)).toBe(2);
+    expect(io.err).toContain("Virheellinen osoite");
+    expect(io.err).not.toContain("salasana-1234567");
+  });
+
+  it("jäsentymätön osoite ilman '@'-merkkiä toistetaan kuten ennen", async () => {
+    const io = makeIo();
+    expect(await main(["--url", "ei-osoite"], io)).toBe(2);
+    expect(io.err).toContain("'ei-osoite'");
+  });
+
+  it("palvelimen kaikuttama kyselyparametrin arvo peitetään (ilman tokenia)", async () => {
+    const io = makeIo();
+    expect(await main(["--url", `${base}/mcp?api_key=${AVAIN}`, "--json"], io)).toBe(1);
+    const r = JSON.parse(io.out);
+    expect(r.findings.map((x: { id: string }) => x.id)).toContain("CONNECT_FAILED");
+    expect(io.out).toContain("***");
+    expect(io.out + io.err).not.toContain(AVAIN);
+  });
+
+  it("palvelimen kaikuttama kyselyparametrin arvo peitetään myös --bearer-env-tokenin kanssa", async () => {
+    const io = makeIo({ DOCTOR_TOKEN: "bearer-token-1234567890" });
+    expect(await main(["--url", `${base}/mcp?api_key=${AVAIN}`, "--bearer-env", "DOCTOR_TOKEN"], io)).toBe(1);
+    expect(io.out).toContain("CONNECT_FAILED");
+    expect(io.out + io.err).not.toContain(AVAIN);
+    expect(io.out + io.err).not.toContain("bearer-token-1234567890");
+  });
+
+  it("lyhyt kyselyparametrin arvo (alle 8 merkkiä) ei peitä tavallista tekstiä", async () => {
+    const io = makeIo();
+    expect(await main(["--url", `${base}/mcp?v=1`, "--json"], io)).toBe(1);
+    expect(JSON.parse(io.out).target).toBe(`${base}/mcp`);
+  });
+});

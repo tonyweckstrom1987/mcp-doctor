@@ -142,9 +142,18 @@ export async function main(argv: string[], io: CliIo): Promise<number> {
       try {
         parsed = new URL(url);
       } catch {
-        throw new UsageError(`Virheellinen osoite '${url}'`);
+        // '@' voi tarkoittaa tunnuksia (https://user:pass@...): osoitetta ei silloin toisteta virheilmoituksessa.
+        throw new UsageError(url.includes("@") ? "Virheellinen osoite (--url)" : `Virheellinen osoite '${url}'`);
       }
       if (parsed.protocol !== "http:" && parsed.protocol !== "https:") throw new UsageError("--url: vain http ja https sallitaan");
+      // fetch ei hyväksy tunnuksia osoitteessa, ja sen virheilmoitus sisältää koko osoitteen salasanoineen,
+      // joten ajo kaatuisi aina ja tunnukset päätyisivät raporttiin ja CI-lokiin. Pysäytetään ennen yhteyttä.
+      if (parsed.username || parsed.password) {
+        throw new UsageError("--url: osoitteessa ei voi olla käyttäjätunnusta tai salasanaa (https://tunnus:salasana@...); anna token --bearer-env-valinnalla");
+      }
+      // Kyselyparametrien arvot (esim. ?api_key=...) käsitellään tunnettuina salaisuuksina: jos palvelin tai
+      // virheilmoitus kaikuttaa ne, ne peitetään raportista samoin kuin --bearer-env-token.
+      const queryValues = [...parsed.searchParams.values()];
       if (args.flags.has("env")) throw new UsageError("--env koskee vain stdio-palvelinta");
       const bearerEnv = one(args, "bearer-env");
       let requestInit: RequestInit | undefined;
@@ -152,11 +161,12 @@ export async function main(argv: string[], io: CliIo): Promise<number> {
         const token = io.env[bearerEnv];
         if (!token) throw new UsageError(`Ympäristömuuttuja ${bearerEnv} on tyhjä tai puuttuu`);
         requestInit = { headers: { Authorization: `Bearer ${token}` } };
-        secrets = knownSecrets([token]);
+        secrets = knownSecrets([token, ...queryValues]);
         if (parsed.protocol === "http:" && !["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname)) {
           io.stderr(`Varoitus: Bearer-token lähetetään salaamattomana (http) osoitteeseen ${parsed.hostname}. Käytä https:ää.\n`);
         }
       }
+      if (bearerEnv === undefined) secrets = knownSecrets(queryValues);
       transport = new StreamableHTTPClientTransport(parsed, requestInit ? { requestInit } : undefined);
       target = `${parsed.origin}${parsed.pathname}`; // ei kyselyparametreja eikä tunnuksia tulosteisiin
     } else {
