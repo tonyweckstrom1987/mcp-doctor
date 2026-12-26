@@ -4,6 +4,8 @@ const NAME_STRICT = /^[A-Za-z0-9_-]{1,64}$/;
 const NAME_SPEC = /^[A-Za-z0-9_.-]{1,128}$/;
 const TYPE_KEYS = ["type", "enum", "const", "$ref", "anyOf", "oneOf", "allOf"];
 const SHORT_DESCRIPTION = 20;
+/** JSON Scheman seitsemän tyyppinimeä. Muut arvot (esim. kirjoitusvirhe "strng" tai "float") eivät ole kelvollisia. */
+const JSON_TYPES: ReadonlySet<string> = new Set(["string", "number", "integer", "boolean", "object", "array", "null"]);
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
@@ -59,6 +61,21 @@ const MAX_DEPTH = 8;
 
 function hasType(def: Record<string, unknown>, t: string): boolean {
   return def.type === t || (Array.isArray(def.type) && def.type.includes(t));
+}
+
+/**
+ * Palauttaa kuvauksen virheellisestä type-arvosta tai undefined, jos type puuttuu tai on kelvollinen.
+ * Kelvollinen: yksi tyyppinimi tai ei-tyhjä lista tyyppinimiä.
+ */
+function unknownTypes(def: Record<string, unknown>): string | undefined {
+  if (!("type" in def)) return undefined;
+  const t = def.type;
+  if (typeof t === "string") return JSON_TYPES.has(t) ? undefined : JSON.stringify(t).slice(0, 40);
+  if (Array.isArray(t) && t.length > 0) {
+    const wrong = t.filter((x) => typeof x !== "string" || !JSON_TYPES.has(x));
+    return wrong.length === 0 ? undefined : wrong.map((x) => JSON.stringify(x) ?? String(x)).join(", ").slice(0, 60);
+  }
+  return (JSON.stringify(t) ?? String(t)).slice(0, 40);
 }
 
 /** Polku löydösviestiin: ylätaso 'nimi', sisäkkäinen 'nimi.ala', taulukon alkio 'nimi[].ala'. */
@@ -127,6 +144,10 @@ function lintObject(tool: string, schema: Record<string, unknown>, prefix: strin
 function lintValue(tool: string, def: Record<string, unknown>, path: string, depth: number, inherited: ReadonlySet<string> = new Set()): Finding[] {
   if (depth > MAX_DEPTH) return [];
   const out: Finding[] = [];
+  const bad = unknownTypes(def);
+  if (bad !== undefined) {
+    out.push(find("SCHEMA_TYPE_UNKNOWN", "error", tool, `kentän '${path}' type ${bad} ei ole JSON Scheman tyyppi (string, number, integer, boolean, object, array, null)`));
+  }
   if (hasType(def, "array")) {
     const items = def.items;
     if (items === undefined && def.prefixItems === undefined) {

@@ -431,6 +431,29 @@ VAROITUS [SCHEMA_PROP_UNTYPED] search: kentällä 'q' ei ole tyyppiä (type/enum
 
 **Verified:** yes.
 
+### `SCHEMA_TYPE_UNKNOWN` (error)
+
+**Means:** a property (at any depth, also array items and `anyOf`/`oneOf`/`allOf` branches) has a `type` that is not one of the seven JSON Schema type names: `string`, `number`, `integer`, `boolean`, `object`, `array`, `null`. Usually a typo (`strng`, `int`, `float`, `bool`) or an empty list.
+
+**Why it matters:** the model sees a type it cannot satisfy, and validating clients reject the schema. The property is not untyped, so `SCHEMA_PROP_UNTYPED` does not catch it.
+
+**Before / After:**
+
+```json
+// Before
+{ "limit": { "type": "int", "description": "Max results" } }
+// After
+{ "limit": { "type": "integer", "description": "Max results" } }
+```
+
+```
+VIRHE    [SCHEMA_TYPE_UNKNOWN] search: kentän 'limit' type "int" ei ole JSON Scheman tyyppi (string, number, integer, boolean, object, array, null)
+```
+
+**Check:** re-run; the finding is an error, so it fails the run without `--strict`.
+
+**Verified:** yes (unit tests in `test/lint.test.ts`).
+
 ### `SCHEMA_ARRAY_ITEMS_MISSING` (warning)
 
 **Means:** an array property (at any depth) has no `items` (or `prefixItems`), so the element type is unknown.
