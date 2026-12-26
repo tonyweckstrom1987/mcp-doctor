@@ -358,7 +358,7 @@ The check skips objects that use `allOf`, `anyOf`, `oneOf` or `$ref`, because th
 
 ### `SCHEMA_PROP_DESC_MISSING` (warning)
 
-**Means:** a top-level property has no description.
+**Means:** a top-level property has no description, neither on the property itself nor in any of its `anyOf`/`oneOf`/`allOf` branches.
 
 **Why it matters:** the model fills in arguments based on their descriptions. Without one it guesses the format, units and meaning.
 
@@ -378,6 +378,35 @@ VAROITUS [SCHEMA_PROP_DESC_MISSING] search: kentältä 'q' puuttuu kuvaus
 **Check:** re-run with `--strict`.
 
 **Verified:** yes.
+
+### `SCHEMA_PROP_DESC_IN_TOOL_DESC` (info)
+
+**Means:** a top-level property has no description in the schema, but the tool description documents it on a line of its own (`name: text`, `- name: text`, `name (type): text`, `name - text` or `name – text`). This is what Python docstrings with an `Args:` section produce. A dash counts as a separator only with a space on both sides, so a compound word at the start of a line (`- file-based paths only`, `query-string: x`) does not document `file` or `query`. Nested properties are not matched against the tool description; for them only a description on the property or in its `anyOf`/`oneOf`/`allOf` branches counts. Because the server controls both the property name and the tool description, an empty or whitespace-only name, a name longer than 128 characters, and text after the first 20,000 characters of the tool description are not matched; such properties get `SCHEMA_PROP_DESC_MISSING`.
+
+**Why it matters:** the model can read the explanation, so this is not a warning. Clients that show or validate arguments field by field only see the schema, and the text is easy to forget when the parameter changes.
+
+**Before / After** (Python, FastMCP):
+
+```python
+# Before
+def search(query: str) -> str:
+    """Search the web.
+
+    Args:
+        query: The search query string
+    """
+# After
+def search(query: Annotated[str, Field(description="The search query string")]) -> str:
+    """Search the web."""
+```
+
+```
+HUOMIO   [SCHEMA_PROP_DESC_IN_TOOL_DESC] search: kentän 'query' kuvaus on vain työkalun kuvauksessa, ei skeemassa
+```
+
+**Check:** re-run; the line is gone.
+
+**Verified:** the finding was reproduced against a real server (duckduckgo-mcp-server 0.7.0, 23 Dec 2026). The "After" code was not run.
 
 ### `SCHEMA_PROP_UNTYPED` (warning)
 
@@ -427,7 +456,7 @@ VAROITUS [SCHEMA_ARRAY_ITEMS_MISSING] search: taulukkokentältä 'tags' puuttuu 
 
 ### `SCHEMA_NESTED_DESC_MISSING` (info)
 
-**Means:** a property inside a nested object, array item or `anyOf`/`oneOf`/`allOf` branch has no description. The path is in the message, for example `filter.author` or `entities[].name`.
+**Means:** a property inside a nested object, array item or `anyOf`/`oneOf`/`allOf` branch has no description, neither on the property itself nor in any of its `anyOf`/`oneOf`/`allOf` branches. The path is in the message, for example `filter.author` or `entities[].name`.
 
 **Why it matters:** the same as for top-level properties, but it is only a note, so existing `--strict` pipelines do not start failing.
 
