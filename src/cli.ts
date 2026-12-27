@@ -235,7 +235,6 @@ function maskReport(r: Report, secrets: readonly string[]): Report {
   };
 }
 
-/** Vain PATH ja perusmuuttujat: tarkastettava palvelin ei näe muuta ympäristöä kuin --env:llä nimetyn. */
 /**
  * Kyselyparametrien arvot kaikissa muodoissa, joissa palvelin voi kaikuttaa ne: purettuna (searchParams),
  * sellaisenaan kuin ne lähtivät pyynnössä (%2B, %3D, +) ja uudelleen koodattuna (encodeURIComponent,
@@ -255,6 +254,7 @@ export function queryValueForms(u: URL): string[] {
   return out;
 }
 
+/** Vain PATH ja perusmuuttujat: tarkastettava palvelin ei näe muuta ympäristöä kuin --env:llä nimetyn. */
 function getSafeEnv(env: Record<string, string | undefined>): Record<string, string> {
   const keep = process.platform === "win32"
     ? ["PATH", "PATHEXT", "SYSTEMROOT", "COMSPEC", "TEMP", "TMP", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "HOMEDRIVE", "HOMEPATH"]
