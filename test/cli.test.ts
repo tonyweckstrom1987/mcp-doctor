@@ -4,7 +4,7 @@ import { z } from "zod";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { main } from "../src/cli.js";
+import { main, queryValueForms } from "../src/cli.js";
 import { NODE, fixture, makeIo } from "./helpers.js";
 
 const good = ["--", NODE, fixture("good-server.mjs")];
@@ -300,7 +300,10 @@ describe("CLI: --url-osoitteen tunnukset ja kyselyparametrit eivät päädy tulo
   beforeAll(async () => {
     // Palvelin kaikuttaa pyynnön osoitteen virhevastauksessa (osa palvelimista tekee näin).
     http = createServer((req, res) => {
-      res.writeHead(400, { "content-type": "text/plain" }).end(`tuntematon pyyntö ${req.url ?? ""}`);
+      // Polku /dec: palvelin purkaa osoitteen ennen kaikutusta (toinen yleinen tapa).
+      const u = req.url ?? "";
+      const kaiku = u.startsWith("/dec") ? decodeURIComponent(u.replace(/\+/g, " ")) : u;
+      res.writeHead(400, { "content-type": "text/plain" }).end(`tuntematon pyyntö ${kaiku}`);
     });
     await new Promise<void>((r) => http.listen(0, "127.0.0.1", r));
     base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
@@ -355,9 +358,40 @@ describe("CLI: --url-osoitteen tunnukset ja kyselyparametrit eivät päädy tulo
     expect(io.out + io.err).not.toContain("bearer-token-1234567890");
   });
 
+  it.each([
+    ["%2B ja %3D sellaisenaan", "/mcp?api_key=keksitty%2Barvo%3D1234", ["keksitty%2Barvo%3D1234", "keksitty+arvo=1234"]],
+    ["+ välilyöntinä", "/mcp?api_key=keksitty+arvo+1234", ["keksitty+arvo+1234", "keksitty arvo 1234"]],
+    ["pienet heksat", "/mcp?api_key=keksitty%2barvo%3d1234", ["keksitty%2barvo%3d1234", "keksitty+arvo=1234"]],
+    ["palvelin purkaa ennen kaikutusta", "/dec?api_key=keksitty%2Barvo%3D1234", ["keksitty%2Barvo%3D1234", "keksitty+arvo=1234"]],
+  ])("koodattu kyselyparametrin arvo peitetään: %s", async (_n, polku, salaiset) => {
+    const io = makeIo();
+    expect(await main(["--url", `${base}${polku}`, "--json"], io)).toBe(1);
+    expect(io.out).toContain("CONNECT_FAILED");
+    for (const s of salaiset) expect(io.out + io.err).not.toContain(s);
+    expect(io.out + io.err).not.toContain("keksitty");
+  });
+
+  it("jäsentymätön osoite ilman '@'-merkkiä: kyselyosaa ja fragmenttia ei toisteta", async () => {
+    const io = makeIo();
+    expect(await main(["--url", "ei-osoite?api_key=salainen-arvo-123#token=frag-salainen-9"], io)).toBe(2);
+    expect(io.err).toContain("'ei-osoite'");
+    expect(io.err).not.toContain("salainen-arvo-123");
+    expect(io.err).not.toContain("frag-salainen-9");
+  });
+
   it("lyhyt kyselyparametrin arvo (alle 8 merkkiä) ei peitä tavallista tekstiä", async () => {
     const io = makeIo();
     expect(await main(["--url", `${base}/mcp?v=1`, "--json"], io)).toBe(1);
     expect(JSON.parse(io.out).target).toBe(`${base}/mcp`);
+  });
+});
+
+describe("queryValueForms", () => {
+  it("palauttaa raa'an, puretun ja uudelleen koodatut muodot", () => {
+    const f = queryValueForms(new URL("https://x.invalid/mcp?a=k%2Bv%3D1&b=c+d&lippu"));
+    expect(f).toEqual(expect.arrayContaining(["k%2Bv%3D1", "k+v=1", "k%2bv%3d1", "c+d", "c d", "c%20d"]));
+  });
+  it("ei kyselyä: tyhjä lista", () => {
+    expect(queryValueForms(new URL("https://x.invalid/mcp"))).toEqual([]);
   });
 });

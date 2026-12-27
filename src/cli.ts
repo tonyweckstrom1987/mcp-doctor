@@ -143,7 +143,8 @@ export async function main(argv: string[], io: CliIo): Promise<number> {
         parsed = new URL(url);
       } catch {
         // '@' voi tarkoittaa tunnuksia (https://user:pass@...): osoitetta ei silloin toisteta virheilmoituksessa.
-        throw new UsageError(url.includes("@") ? "Virheellinen osoite (--url)" : `Virheellinen osoite '${url}'`);
+        // Kyselyosa ja fragmentti (?api_key=..., #token=...) jätetään pois samasta syystä.
+        throw new UsageError(url.includes("@") ? "Virheellinen osoite (--url)" : `Virheellinen osoite '${url.split(/[?#]/)[0]}'`);
       }
       if (parsed.protocol !== "http:" && parsed.protocol !== "https:") throw new UsageError("--url: vain http ja https sallitaan");
       // fetch ei hyväksy tunnuksia osoitteessa, ja sen virheilmoitus sisältää koko osoitteen salasanoineen,
@@ -153,7 +154,7 @@ export async function main(argv: string[], io: CliIo): Promise<number> {
       }
       // Kyselyparametrien arvot (esim. ?api_key=...) käsitellään tunnettuina salaisuuksina: jos palvelin tai
       // virheilmoitus kaikuttaa ne, ne peitetään raportista samoin kuin --bearer-env-token.
-      const queryValues = [...parsed.searchParams.values()];
+      const queryValues = queryValueForms(parsed);
       if (args.flags.has("env")) throw new UsageError("--env koskee vain stdio-palvelinta");
       const bearerEnv = one(args, "bearer-env");
       let requestInit: RequestInit | undefined;
@@ -235,6 +236,25 @@ function maskReport(r: Report, secrets: readonly string[]): Report {
 }
 
 /** Vain PATH ja perusmuuttujat: tarkastettava palvelin ei näe muuta ympäristöä kuin --env:llä nimetyn. */
+/**
+ * Kyselyparametrien arvot kaikissa muodoissa, joissa palvelin voi kaikuttaa ne: purettuna (searchParams),
+ * sellaisenaan kuin ne lähtivät pyynnössä (%2B, %3D, +) ja uudelleen koodattuna (encodeURIComponent,
+ * välilyönti +-merkkinä, heksat pienillä kirjaimilla). Pelkkä purettu muoto jättäisi esim. arvon
+ * "a%2Bb" näkyviin, jos palvelin toistaa pyynnön polun.
+ */
+export function queryValueForms(u: URL): string[] {
+  const out: string[] = [];
+  for (const part of u.search.replace(/^\?/, "").split("&")) {
+    const i = part.indexOf("=");
+    if (i >= 0) out.push(part.slice(i + 1));
+  }
+  for (const v of u.searchParams.values()) {
+    const enc = encodeURIComponent(v);
+    out.push(v, enc, enc.replace(/%20/g, "+"), enc.replace(/%[0-9A-F]{2}/g, (m) => m.toLowerCase()));
+  }
+  return out;
+}
+
 function getSafeEnv(env: Record<string, string | undefined>): Record<string, string> {
   const keep = process.platform === "win32"
     ? ["PATH", "PATHEXT", "SYSTEMROOT", "COMSPEC", "TEMP", "TMP", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "HOMEDRIVE", "HOMEPATH"]
