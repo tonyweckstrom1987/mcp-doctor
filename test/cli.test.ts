@@ -304,10 +304,14 @@ describe("CLI: --url-osoitteen tunnukset ja kyselyparametrit eivät päädy tulo
       const u = req.url ?? "";
       // Polku /enc: palvelin purkaa arvot ja koodaa ne uudelleen tiukasti (RFC 3986, !'()* koodattuina).
       // Polku /json: palvelin toistaa puretut arvot JSON-merkkijonoina.
+      // Polku /plus: lomakekoodaus kuten Pythonin quote_plus (tiukka koodaus, välilyönti +-merkkinä).
+      // Polku /form: lomakekoodaus kuten URLSearchParams (myös ~ koodattuna).
       const arvot = [...new URL(u, "http://x.invalid").searchParams].map(([k, v]) => v || k);
       const tiukka = (v: string) => encodeURIComponent(v).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
       const kaiku = u.startsWith("/dec") ? decodeURIComponent(u.replace(/\+/g, " "))
         : u.startsWith("/enc") ? arvot.map(tiukka).join(" ")
+        : u.startsWith("/plus") ? arvot.map((v) => tiukka(v).replace(/%20/g, "+")).join(" ")
+        : u.startsWith("/form") ? arvot.map((v) => new URLSearchParams([["", v]]).toString().slice(1)).join(" ")
         : u.startsWith("/json") ? JSON.stringify(arvot)
         : u;
       res.writeHead(400, { "content-type": "text/plain" }).end(`tuntematon pyyntö ${kaiku}`);
@@ -385,6 +389,11 @@ describe("CLI: --url-osoitteen tunnukset ja kyselyparametrit eivät päädy tulo
     ["' ja ( ) koodattuina uudelleen", "/enc?api_key=keksitty'arvo(1234)", "keksitty%27arvo%281234%29"],
     ["lainausmerkki JSON-merkkijonona", "/json?api_key=keksitty%22arvo%221234", 'keksitty\\"arvo\\"1234'],
     ["kenoviiva JSON-merkkijonona", "/json?api_key=keksitty%5Carvo%5C1234", "keksitty\\\\arvo\\\\1234"],
+    ["lomakekoodaus kuten quote_plus (+ ja %21)", "/plus?api_key=keksitty%20arvo!1234", "keksitty+arvo%211234"],
+    ["lomakekoodaus, sulkeet koodattuina", "/plus?api_key=keksitty%20arvo(1234)", "keksitty+arvo%281234%29"],
+    ["URLSearchParams koodaa myös ~-merkin", "/form?api_key=keksitty~arvo%201234", "keksitty%7Earvo+1234"],
+    ["base64-täyte == ilman nimeä", "/mcp?keksittyavain98765==", "keksittyavain98765=="],
+    ["base64-täyte = nimen kanssa", "/mcp?a=1&keksittyavain98765=", "keksittyavain98765="],
   ])("kaikutettu kyselyarvo peitetään: %s", async (_n, polku, kaikumuoto) => {
     const io = makeIo();
     expect(await main(["--url", `${base}${polku}`, "--json"], io)).toBe(1);
@@ -430,6 +439,19 @@ describe("queryValueForms", () => {
   it("osa ilman =-merkkiä, tiukka koodaus ja JSON-muoto mukana", () => {
     const f = queryValueForms(new URL("https://x.invalid/mcp?avain%21abc&b=x!y%22z"));
     expect(f).toEqual(expect.arrayContaining(["avain%21abc", "avain!abc", "x%21y%22z", 'x!y\\"z']));
+  });
+  it("lomakekoodatut muodot mukana", () => {
+    const f = queryValueForms(new URL("https://x.invalid/mcp?k=a%20b!c~d"));
+    expect(f).toEqual(expect.arrayContaining(["a+b%21c~d", "a+b%21c%7Ed", "a+b%21c%7ed"]));
+  });
+  it("pelkkä =-täyte: koko osa on arvo", () => {
+    const f = queryValueForms(new URL("https://x.invalid/mcp?avainABC123==&b=c"));
+    expect(f).toEqual(expect.arrayContaining(["avainABC123==", "avainABC123%3D%3D", "avainABC123"]));
+  });
+  it("tavallinen arvo, jossa = keskellä, ei lisää nimeä arvoksi", () => {
+    const f = queryValueForms(new URL("https://x.invalid/mcp?nimi=a=b"));
+    expect(f).not.toContain("nimi=a=b");
+    expect(f).not.toContain("nimi");
   });
   it("ei kyselyä: tyhjä lista", () => {
     expect(queryValueForms(new URL("https://x.invalid/mcp"))).toEqual([]);
