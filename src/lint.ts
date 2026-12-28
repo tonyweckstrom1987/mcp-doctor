@@ -99,11 +99,18 @@ function lintObject(tool: string, schema: Record<string, unknown>, prefix: strin
       out.push(find("SCHEMA_REQUIRED_INVALID", "error", tool, `required ei ole merkkijonolista${where}`));
     } else {
       // Kentät voivat tulla muualtakin kuin properties-listasta, eikä puuttuvaa kenttää silloin voi tuomita:
-      // allOf/anyOf/oneOf/$ref, ehdolliset then/else, dependentSchemas (2020-12) ja dependencies (draft-07),
+      // allOf/anyOf/oneOf/$ref, ehdolliset then/else, dependentSchemas (2020-12),
       // patternProperties (nimi voi osua kuvioon; kuviota ei ajeta, koska palvelin hallitsee sekä kuviota että nimeä)
       // ja additionalProperties-skeema (avoin avain–arvo-objekti). additionalProperties: false ei avaa mitään.
+      // dependencies (draft-07) on kahta lajia: SKEEMARIIPPUVUUS ({id: {...}}) voi tuoda uusia kenttiä, mutta
+      // KENTTÄRIIPPUVUUS ({id: ["muu"]}, arvo on taulukko) ei tuo kenttiä vaan vaatii nekin properties-listaan.
+      // Siksi dependencies ohittaa puuttuvan kentän vain, jos jokin sen arvoista on skeema (objekti tai boolean).
+      const dependenciesSkeema =
+        isRecord(schema.dependencies) &&
+        Object.values(schema.dependencies).some((v) => isRecord(v) || typeof v === "boolean");
       const composed =
-        ["allOf", "anyOf", "oneOf", "$ref", "then", "else", "dependentSchemas", "dependencies"].some((k) => k in schema) ||
+        ["allOf", "anyOf", "oneOf", "$ref", "then", "else", "dependentSchemas"].some((k) => k in schema) ||
+        dependenciesSkeema ||
         (isRecord(schema.patternProperties) && Object.keys(schema.patternProperties).length > 0) ||
         isRecord(schema.additionalProperties);
       for (const r of required) {
