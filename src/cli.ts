@@ -142,9 +142,19 @@ export async function main(argv: string[], io: CliIo): Promise<number> {
       try {
         parsed = new URL(url);
       } catch {
-        throw new UsageError(`Virheellinen osoite '${url}'`);
+        // '@' voi tarkoittaa tunnuksia (https://user:pass@...): osoitetta ei silloin toisteta virheilmoituksessa.
+        // Kyselyosa ja fragmentti (?api_key=..., #token=...) jätetään pois samasta syystä.
+        throw new UsageError(url.includes("@") ? "Virheellinen osoite (--url)" : `Virheellinen osoite '${url.split(/[?#]/)[0]}'`);
       }
       if (parsed.protocol !== "http:" && parsed.protocol !== "https:") throw new UsageError("--url: vain http ja https sallitaan");
+      // fetch ei hyväksy tunnuksia osoitteessa, ja sen virheilmoitus sisältää koko osoitteen salasanoineen,
+      // joten ajo kaatuisi aina ja tunnukset päätyisivät raporttiin ja CI-lokiin. Pysäytetään ennen yhteyttä.
+      if (parsed.username || parsed.password) {
+        throw new UsageError("--url: osoitteessa ei voi olla käyttäjätunnusta tai salasanaa (https://tunnus:salasana@...); anna token --bearer-env-valinnalla");
+      }
+      // Kyselyparametrien arvot (esim. ?api_key=...) käsitellään tunnettuina salaisuuksina: jos palvelin tai
+      // virheilmoitus kaikuttaa ne, ne peitetään raportista samoin kuin --bearer-env-token.
+      const queryValues = queryValueForms(parsed);
       if (args.flags.has("env")) throw new UsageError("--env koskee vain stdio-palvelinta");
       const bearerEnv = one(args, "bearer-env");
       let requestInit: RequestInit | undefined;
@@ -152,11 +162,12 @@ export async function main(argv: string[], io: CliIo): Promise<number> {
         const token = io.env[bearerEnv];
         if (!token) throw new UsageError(`Ympäristömuuttuja ${bearerEnv} on tyhjä tai puuttuu`);
         requestInit = { headers: { Authorization: `Bearer ${token}` } };
-        secrets = knownSecrets([token]);
+        secrets = knownSecrets([token, ...queryValues]);
         if (parsed.protocol === "http:" && !["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname)) {
           io.stderr(`Varoitus: Bearer-token lähetetään salaamattomana (http) osoitteeseen ${parsed.hostname}. Käytä https:ää.\n`);
         }
       }
+      if (bearerEnv === undefined) secrets = knownSecrets(queryValues);
       transport = new StreamableHTTPClientTransport(parsed, requestInit ? { requestInit } : undefined);
       target = `${parsed.origin}${parsed.pathname}`; // ei kyselyparametreja eikä tunnuksia tulosteisiin
     } else {
@@ -222,6 +233,25 @@ function maskReport(r: Report, secrets: readonly string[]): Report {
     smoke: r.smoke.map((x) => ({ ...x, tool: m(x.tool) })),
     ...(r.tokens ? { tokens: { ...r.tokens, perTool: r.tokens.perTool.map((x) => ({ ...x, tool: m(x.tool) })) } } : {}),
   };
+}
+
+/**
+ * Kyselyparametrien arvot kaikissa muodoissa, joissa palvelin voi kaikuttaa ne: purettuna (searchParams),
+ * sellaisenaan kuin ne lähtivät pyynnössä (%2B, %3D, +) ja uudelleen koodattuna (encodeURIComponent,
+ * välilyönti +-merkkinä, heksat pienillä kirjaimilla). Pelkkä purettu muoto jättäisi esim. arvon
+ * "a%2Bb" näkyviin, jos palvelin toistaa pyynnön polun.
+ */
+export function queryValueForms(u: URL): string[] {
+  const out: string[] = [];
+  for (const part of u.search.replace(/^\?/, "").split("&")) {
+    const i = part.indexOf("=");
+    if (i >= 0) out.push(part.slice(i + 1));
+  }
+  for (const v of u.searchParams.values()) {
+    const enc = encodeURIComponent(v);
+    out.push(v, enc, enc.replace(/%20/g, "+"), enc.replace(/%[0-9A-F]{2}/g, (m) => m.toLowerCase()));
+  }
+  return out;
 }
 
 /** Vain PATH ja perusmuuttujat: tarkastettava palvelin ei näe muuta ympäristöä kuin --env:llä nimetyn. */
