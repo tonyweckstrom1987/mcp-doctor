@@ -302,7 +302,14 @@ describe("CLI: --url-osoitteen tunnukset ja kyselyparametrit eivät päädy tulo
     http = createServer((req, res) => {
       // Polku /dec: palvelin purkaa osoitteen ennen kaikutusta (toinen yleinen tapa).
       const u = req.url ?? "";
-      const kaiku = u.startsWith("/dec") ? decodeURIComponent(u.replace(/\+/g, " ")) : u;
+      // Polku /enc: palvelin purkaa arvot ja koodaa ne uudelleen tiukasti (RFC 3986, !'()* koodattuina).
+      // Polku /json: palvelin toistaa puretut arvot JSON-merkkijonoina.
+      const arvot = [...new URL(u, "http://x.invalid").searchParams].map(([k, v]) => v || k);
+      const tiukka = (v: string) => encodeURIComponent(v).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+      const kaiku = u.startsWith("/dec") ? decodeURIComponent(u.replace(/\+/g, " "))
+        : u.startsWith("/enc") ? arvot.map(tiukka).join(" ")
+        : u.startsWith("/json") ? JSON.stringify(arvot)
+        : u;
       res.writeHead(400, { "content-type": "text/plain" }).end(`tuntematon pyyntö ${kaiku}`);
     });
     await new Promise<void>((r) => http.listen(0, "127.0.0.1", r));
@@ -371,6 +378,35 @@ describe("CLI: --url-osoitteen tunnukset ja kyselyparametrit eivät päädy tulo
     expect(io.out + io.err).not.toContain("keksitty");
   });
 
+  it.each([
+    ["parametri ilman =-merkkiä", "/mcp?keksittyavain98765", "keksittyavain98765"],
+    ["parametri ilman =-merkkiä, palvelin purkaa", "/dec?keksitty%2Bavain98765", "keksitty+avain98765"],
+    ["! koodattuna uudelleen (%21)", "/enc?api_key=keksitty!arvo!1234", "keksitty%21arvo%211234"],
+    ["' ja ( ) koodattuina uudelleen", "/enc?api_key=keksitty'arvo(1234)", "keksitty%27arvo%281234%29"],
+    ["lainausmerkki JSON-merkkijonona", "/json?api_key=keksitty%22arvo%221234", 'keksitty\\"arvo\\"1234'],
+    ["kenoviiva JSON-merkkijonona", "/json?api_key=keksitty%5Carvo%5C1234", "keksitty\\\\arvo\\\\1234"],
+  ])("kaikutettu kyselyarvo peitetään: %s", async (_n, polku, kaikumuoto) => {
+    const io = makeIo();
+    expect(await main(["--url", `${base}${polku}`, "--json"], io)).toBe(1);
+    const r = JSON.parse(io.out);
+    expect(r.findings.map((x: { id: string }) => x.id)).toContain("CONNECT_FAILED");
+    expect(io.out).toContain("***");
+    // Raportti on JSONia, joten tarkistetaan sekä raaka tuloste että purettu viesti.
+    const viestit = r.findings.map((x: { message: string }) => x.message).join("\n");
+    expect(viestit).not.toContain(kaikumuoto);
+    expect(viestit + io.err).not.toContain("keksitty");
+  });
+
+  it.each([
+    ["&-merkki ilman ?-merkkiä", "https://palvelin.invalid:eiportti/mcp&api_key=salainen-arvo-123", "'https://palvelin.invalid:eiportti/mcp'"],
+    [";-erotin", "ei-osoite;token=salainen-arvo-123", "'ei-osoite'"],
+  ])("jäsentymätön osoite: %s, loppua ei toisteta", async (_n, url, alku) => {
+    const io = makeIo();
+    expect(await main(["--url", url], io)).toBe(2);
+    expect(io.err).toContain(alku);
+    expect(io.err).not.toContain("salainen-arvo-123");
+  });
+
   it("jäsentymätön osoite ilman '@'-merkkiä: kyselyosaa ja fragmenttia ei toisteta", async () => {
     const io = makeIo();
     expect(await main(["--url", "ei-osoite?api_key=salainen-arvo-123#token=frag-salainen-9"], io)).toBe(2);
@@ -390,6 +426,10 @@ describe("queryValueForms", () => {
   it("palauttaa raa'an, puretun ja uudelleen koodatut muodot", () => {
     const f = queryValueForms(new URL("https://x.invalid/mcp?a=k%2Bv%3D1&b=c+d&lippu"));
     expect(f).toEqual(expect.arrayContaining(["k%2Bv%3D1", "k+v=1", "k%2bv%3d1", "c+d", "c d", "c%20d"]));
+  });
+  it("osa ilman =-merkkiä, tiukka koodaus ja JSON-muoto mukana", () => {
+    const f = queryValueForms(new URL("https://x.invalid/mcp?avain%21abc&b=x!y%22z"));
+    expect(f).toEqual(expect.arrayContaining(["avain%21abc", "avain!abc", "x%21y%22z", 'x!y\\"z']));
   });
   it("ei kyselyä: tyhjä lista", () => {
     expect(queryValueForms(new URL("https://x.invalid/mcp"))).toEqual([]);
