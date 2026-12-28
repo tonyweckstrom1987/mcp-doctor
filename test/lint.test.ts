@@ -201,13 +201,15 @@ describe("lintTools", () => {
     expect(ids([{ ...good, inputSchema: schema }])).not.toContain("SCHEMA_REQUIRED_UNKNOWN");
   });
 
-  it("required on edelleen virhe, kun avoimuus ei ole todellinen: additionalProperties false/true, tyhjä patternProperties tai pelkkä if", () => {
+  it("required on edelleen virhe, kun avoimuus ei ole todellinen: additionalProperties false/true, tyhjä patternProperties, pelkkä if tai dependencies-kenttäriippuvuus", () => {
     const base = { type: "object", properties: { id: { type: "string", description: "tunniste" } }, required: ["id", "extra"] };
     for (const extra of [
       { additionalProperties: false },
       { additionalProperties: true },
       { patternProperties: {} },
       { if: { properties: { extra: { type: "string" } } } },
+      // draft-07 kenttäriippuvuus (arvo on taulukko) ei tuo kenttiä: 'extra' puuttuu edelleen properties-listasta.
+      { dependencies: { id: ["extra"] } },
     ]) {
       const f = lintTools([{ ...good, inputSchema: { ...base, ...extra } }]);
       expect(f.find((x) => x.id === "SCHEMA_REQUIRED_UNKNOWN")).toMatchObject({ severity: "error" });
