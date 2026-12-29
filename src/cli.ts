@@ -250,6 +250,13 @@ export function queryValueForms(u: URL): string[] {
     if (part !== "") out.push(i >= 0 ? part.slice(i + 1) : part);
     // Pelkkä =-täyte (?avainABC==) on base64-avaimen loppu: koko osa on arvo, ei nimi + "=".
     if (i >= 0 && /^=+$/.test(part.slice(i + 1))) out.push(part);
+    // Palvelin voi purkaa raa'an arvon decodeURIComponentilla, joka jättää +-merkin plussaksi (ei välilyönniksi),
+    // ja koodata sen uudelleen: kirjaimellinen + toistuu silloin muodossa %2B (base64-avaimissa + on yleinen).
+    const raaka = i >= 0 ? part.slice(i + 1) : part;
+    if (raaka.includes("+")) {
+      const purettu = pura(raaka);
+      if (purettu !== undefined) out.push(...encodedForms(purettu));
+    }
   }
   for (const [k, v] of u.searchParams) {
     // Ilman =-merkkiä annettu osa näkyy searchParamsissa avaimena, jonka arvo on tyhjä,
@@ -257,7 +264,22 @@ export function queryValueForms(u: URL): string[] {
     const arvot = v === "" ? [k] : /^=+$/.test(v) ? [k + "=" + v, k] : [v];
     for (const x of arvot) out.push(...encodedForms(x));
   }
+  // Base64-täytteinen arvo (avain==) voi toistua ilman täytettä, jos palvelin normalisoi sen: lisätään
+  // myös täytteetön muoto. Alle 8 merkin tulokset karsii knownSecrets kuten muutkin.
+  for (const x of [...out]) {
+    const ilman = x.replace(/(?:=|%3[Dd])+$/, "");
+    if (ilman !== x && ilman !== "") out.push(ilman);
+  }
   return out;
+}
+
+/** decodeURIComponent, joka palauttaa undefined virheellisestä %-koodauksesta kaatumatta. */
+function pura(s: string): string | undefined {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return undefined;
+  }
 }
 
 /**
