@@ -252,7 +252,8 @@ export function queryValueForms(u: URL): string[] {
     if (i >= 0 && /^=+$/.test(part.slice(i + 1))) out.push(part);
     // Palvelin voi purkaa raa'an arvon decodeURIComponentilla, joka jättää +-merkin plussaksi (ei välilyönniksi),
     // ja koodata sen uudelleen: kirjaimellinen + toistuu silloin muodossa %2B (base64-avaimissa + on yleinen).
-    const raaka = i >= 0 ? part.slice(i + 1) : part;
+    // Jos =-merkin jälkeen on vain tyhjää tai =-täytettä (?avain+ABC== tai ?avain+ABC=), koko osa on arvo.
+    const raaka = i >= 0 && !/^=*$/.test(part.slice(i + 1)) ? part.slice(i + 1) : part;
     if (raaka.includes("+")) {
       const purettu = pura(raaka);
       if (purettu !== undefined) out.push(...encodedForms(purettu));

@@ -307,6 +307,7 @@ describe("CLI: --url-osoitteen tunnukset ja kyselyparametrit eivät päädy tulo
       // Polku /plus: lomakekoodaus kuten Pythonin quote_plus (tiukka koodaus, välilyönti +-merkkinä).
       // Polku /form: lomakekoodaus kuten URLSearchParams (myös ~ koodattuna).
       // Polku /raw: palvelin purkaa raa'an arvon decodeURIComponentilla (+ jää plussaksi) ja koodaa sen uudelleen.
+      // Polku /koko: kuten /raw, mutta palvelin toistaa koko osan (nimi ja arvo) uudelleen koodattuna.
       // Polku /nopad: palvelin poistaa base64-täytteen (=) arvon lopusta ennen toistoa.
       const arvot = [...new URL(u, "http://x.invalid").searchParams].map(([k, v]) => v || k);
       const tiukka = (v: string) => encodeURIComponent(v).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
@@ -316,6 +317,7 @@ describe("CLI: --url-osoitteen tunnukset ja kyselyparametrit eivät päädy tulo
         : u.startsWith("/form") ? arvot.map((v) => new URLSearchParams([["", v]]).toString().slice(1)).join(" ")
         : u.startsWith("/json") ? JSON.stringify(arvot)
         : u.startsWith("/raw") ? u.slice(u.indexOf("?") + 1).split("&").map((o) => encodeURIComponent(decodeURIComponent(o.slice(o.indexOf("=") + 1)))).join(" ")
+        : u.startsWith("/koko") ? u.slice(u.indexOf("?") + 1).split("&").map((o) => encodeURIComponent(decodeURIComponent(o))).join(" ")
         : u.startsWith("/nopad") ? arvot.map((v) => v.replace(/=+$/, "")).join(" ")
         : u;
       res.writeHead(400, { "content-type": "text/plain" }).end(`tuntematon pyyntö ${kaiku}`);
@@ -400,6 +402,9 @@ describe("CLI: --url-osoitteen tunnukset ja kyselyparametrit eivät päädy tulo
     ["base64-täyte = nimen kanssa", "/mcp?a=1&keksittyavain98765=", "keksittyavain98765="],
     ["kirjaimellinen + toistettuna %2B:nä, nimetty", "/raw?api_key=keksitty+avain98765", "keksitty%2Bavain98765"],
     ["kirjaimellinen + toistettuna %2B:nä, nimetön", "/raw?keksitty+avain98765", "keksitty%2Bavain98765"],
+    ["nimetön + ja täyte ==, toistettuna %2B:nä", "/koko?keksitty+avain98765==", "keksitty%2Bavain98765%3D%3D"],
+    ["nimetön + ja täyte =, toistettuna %2B:nä", "/koko?keksitty+avain98765=", "keksitty%2Bavain98765%3D"],
+    ["nimetty + ja täyte ==, koko osa toistettuna", "/koko?api_key=keksitty+avain98765==", "keksitty%2Bavain98765%3D%3D"],
     ["nimetty base64-arvo toistettuna ilman täytettä", "/nopad?api_key=keksittyavain98765==", "keksittyavain98765"],
   ])("kaikutettu kyselyarvo peitetään: %s", async (_n, polku, kaikumuoto) => {
     const io = makeIo();
@@ -463,6 +468,10 @@ describe("queryValueForms", () => {
   it("kirjaimellinen +: myös %2B-muoto (+ ei välilyöntinä)", () => {
     const f = queryValueForms(new URL("https://x.invalid/mcp?k=ab+cd%3D&ef+gh"));
     expect(f).toEqual(expect.arrayContaining(["ab%2Bcd%3D", "ab%2bcd%3d", "ab+cd=", "ef%2Bgh"]));
+  });
+  it("nimetön +-arvo, jonka perässä on vain =-täyte: koko osa %2B-muodossa", () => {
+    const f = queryValueForms(new URL("https://x.invalid/mcp?ab+cd==&ef+gh=&k=ij+kl="));
+    expect(f).toEqual(expect.arrayContaining(["ab%2Bcd%3D%3D", "ab%2Bcd", "ef%2Bgh%3D", "ef%2Bgh", "ij%2Bkl%3D"]));
   });
   it("virheellinen %-koodaus +-arvossa ei kaada", () => {
     const f = queryValueForms(new URL("https://x.invalid/mcp?k=ab+%zz"));
