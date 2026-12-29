@@ -143,8 +143,9 @@ export async function main(argv: string[], io: CliIo): Promise<number> {
         parsed = new URL(url);
       } catch {
         // '@' voi tarkoittaa tunnuksia (https://user:pass@...): osoitetta ei silloin toisteta virheilmoituksessa.
-        // Kyselyosa ja fragmentti (?api_key=..., #token=...) jätetään pois samasta syystä.
-        throw new UsageError(url.includes("@") ? "Virheellinen osoite (--url)" : `Virheellinen osoite '${url.split(/[?#]/)[0]}'`);
+        // Kyselyosa ja fragmentti (?api_key=..., #token=...) jätetään pois samasta syystä, samoin &- tai ;-merkistä
+        // alkava loppu, koska kirjoitusvirheellisessä osoitteessa kysely voi alkaa ilman ?-merkkiä (/mcp&api_key=...).
+        throw new UsageError(url.includes("@") ? "Virheellinen osoite (--url)" : `Virheellinen osoite '${url.split(/[?#&;]/)[0]}'`);
       }
       if (parsed.protocol !== "http:" && parsed.protocol !== "https:") throw new UsageError("--url: vain http ja https sallitaan");
       // fetch ei hyväksy tunnuksia osoitteessa, ja sen virheilmoitus sisältää koko osoitteen salasanoineen,
@@ -245,13 +246,35 @@ export function queryValueForms(u: URL): string[] {
   const out: string[] = [];
   for (const part of u.search.replace(/^\?/, "").split("&")) {
     const i = part.indexOf("=");
-    if (i >= 0) out.push(part.slice(i + 1));
+    // Osa ilman =-merkkiä (?avain123...) on itse arvo: osa palveluista ottaa avaimen näin.
+    if (part !== "") out.push(i >= 0 ? part.slice(i + 1) : part);
+    // Pelkkä =-täyte (?avainABC==) on base64-avaimen loppu: koko osa on arvo, ei nimi + "=".
+    if (i >= 0 && /^=+$/.test(part.slice(i + 1))) out.push(part);
   }
-  for (const v of u.searchParams.values()) {
-    const enc = encodeURIComponent(v);
-    out.push(v, enc, enc.replace(/%20/g, "+"), enc.replace(/%[0-9A-F]{2}/g, (m) => m.toLowerCase()));
+  for (const [k, v] of u.searchParams) {
+    // Ilman =-merkkiä annettu osa näkyy searchParamsissa avaimena, jonka arvo on tyhjä,
+    // ja base64-täytteinen osa avaimena, jonka arvo on pelkkiä =-merkkejä.
+    const arvot = v === "" ? [k] : /^=+$/.test(v) ? [k + "=" + v, k] : [v];
+    for (const x of arvot) out.push(...encodedForms(x));
   }
   return out;
+}
+
+/**
+ * Arvon muodot, joissa palvelin voi sen toistaa: purettu, encodeURIComponent (myös välilyönti +-merkkinä ja
+ * pienet heksat), RFC 3986 -tiukka koodaus (!'()* koodattuina, kuten moni palvelinkirjasto tekee),
+ * lomakekoodaus (välilyönti +-merkkinä tiukan koodauksen päällä kuten Pythonin quote_plus, ja
+ * URLSearchParams, joka koodaa myös ~-merkin) sekä JSON-merkkijonon sisältö (lainausmerkki ja kenoviiva
+ * kenoviivalla), jos palvelin toistaa arvon JSONina.
+ */
+function encodedForms(v: string): string[] {
+  const enc = encodeURIComponent(v);
+  const tiukka = enc.replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+  const lomake = new URLSearchParams([["", v]]).toString().slice(1);
+  const pienet = (s: string) => s.replace(/%[0-9A-F]{2}/g, (m) => m.toLowerCase());
+  const plus = (s: string) => s.replace(/%20/g, "+");
+  const muodot = [enc, plus(enc), tiukka, plus(tiukka), lomake];
+  return [v, ...muodot, ...muodot.map(pienet), JSON.stringify(v).slice(1, -1)];
 }
 
 /** Vain PATH ja perusmuuttujat: tarkastettava palvelin ei näe muuta ympäristöä kuin --env:llä nimetyn. */
