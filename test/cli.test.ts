@@ -423,6 +423,11 @@ describe("CLI: --url-osoitteen tunnukset ja kyselyparametrit eivät päädy tulo
     [";-erotin", "/mcp;token=keksitty-polkuavain-123", "keksitty-polkuavain-123"],
     ["nimetön arvo &-merkin jälkeen", "/mcp&keksittypolkuavain98765==", "keksittypolkuavain98765"],
     ["kaksi parametria polussa", "/mcp&a=1&api_key=keksitty-polkuavain-123", "keksitty-polkuavain-123"],
+    ["koodattu & (%26)", "/mcp%26api_key=keksitty-polkuavain-123", "keksitty-polkuavain-123"],
+    ["koodattu ; (%3B)", "/mcp%3Btoken=keksitty-polkuavain-123", "keksitty-polkuavain-123"],
+    ["koodattu ? (%3F)", "/mcp%3Fapi_key=keksitty-polkuavain-123", "keksitty-polkuavain-123"],
+    ["pienet heksat (%3f)", "/mcp%3fapi_key=keksitty-polkuavain-123", "keksitty-polkuavain-123"],
+    ["kokonaan koodattu loppu", "/mcp%3Fa%3D1%26api_key%3Dkeksitty-polkuavain-123", "keksitty-polkuavain-123"],
   ])("jäsentyvä osoite, kysely polussa ilman ?-merkkiä (%s): ei kohderivillä eikä kaikussa", async (_n, polku, salainen) => {
     const io = makeIo();
     expect(await main(["--url", `${base}${polku}`, "--json"], io)).toBe(1);
@@ -536,6 +541,30 @@ describe("pathTailForms", () => {
     expect(t.pathname).toBe("/mcp");
     expect(t.values).toContain("keksittyavain98765==");
     expect(t.values).toContain("keksittyavain98765");
+  });
+
+  it("koodattu erotin (%26, %3B, %3F, pienet heksat) katkaisee polun kuten &", () => {
+    for (const e of ["%26", "%3B", "%3F", "%3b", "%3f"]) {
+      const t = pathTailForms(new URL(`https://h.invalid/mcp${e}api_key=keksittyavain98765`));
+      expect(t.pathname).toBe("/mcp");
+      expect(t.values).toContain("keksittyavain98765");
+    }
+  });
+
+  it("kokonaan koodattu loppu: arvo puretusta muodosta ja raaka loppu kokonaisena", () => {
+    const t = pathTailForms(new URL("https://h.invalid/mcp%26a%3D1%3Bapi_key%3Dkeksitty%2Bavain98765"));
+    expect(t.pathname).toBe("/mcp");
+    expect(t.values).toEqual(expect.arrayContaining(["keksitty+avain98765", "keksitty%2Bavain98765", "a%3D1%3Bapi_key%3Dkeksitty%2Bavain98765"]));
+  });
+
+  it("virheellinen %-koodaus koodatun erottimen jälkeen ei kaada", () => {
+    const t = pathTailForms(new URL("https://h.invalid/mcp%26api_key=keksitty%zzavain98765"));
+    expect(t.pathname).toBe("/mcp");
+    expect(t.values).toContain("keksitty%zzavain98765");
+  });
+
+  it("muu koodattu merkki polussa (%2F, %20) ei katkaise", () => {
+    expect(pathTailForms(new URL("https://h.invalid/a%2Fb/mcp%20v1"))).toEqual({ pathname: "/a%2Fb/mcp%20v1", values: [] });
   });
 
   it("pelkkä &-merkki lopussa: polku katkaistaan, arvoja ei ole", () => {

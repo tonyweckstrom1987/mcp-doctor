@@ -159,7 +159,7 @@ export async function main(argv: string[], io: CliIo): Promise<number> {
       // on polussa ja päätyisi raportin kohderiville sellaisenaan. Loppuosan arvot peitetään kuten kyselyarvot.
       const polku = pathTailForms(parsed);
       if (polku.values.length > 0) {
-        io.stderr("Varoitus: --url-osoitteen polussa on &- tai ;-merkki. Jos tarkoitit kyselyparametria, käytä ?-merkkiä (…/mcp?api_key=…). Merkin jälkeinen osa peitetään tulosteista.\n");
+        io.stderr("Varoitus: --url-osoitteen polussa on &-, ;- tai koodattu erotinmerkki (%26, %3B, %3F). Jos tarkoitit kyselyparametria, käytä ?-merkkiä (…/mcp?api_key=…). Merkin jälkeinen osa peitetään tulosteista.\n");
       }
       const queryValues = [...queryValueForms(parsed), ...polku.values];
       if (args.flags.has("env")) throw new UsageError("--env koskee vain stdio-palvelinta");
@@ -281,15 +281,25 @@ export function queryValueForms(u: URL): string[] {
 }
 
 /**
- * Polun &- tai ;-merkistä alkava loppu (kirjoitusvirhe …/mcp&api_key=… tai …/mcp;token=…): palauttaa polun ennen
+ * Polun &- tai ;-merkistä tai sen koodatusta muodosta (%26, %3B, myös %3F) alkava loppu (kirjoitusvirhe
+ * …/mcp&api_key=…, …/mcp;token=… tai valmiiksi koodattu …/mcp%26api_key%3D…): palauttaa polun ennen
  * merkkiä tulosteisiin ja loppuosan arvot kaikissa muodoissa, joissa kyselyarvotkin peitetään. Ilman merkkiä
  * polku palautetaan sellaisenaan eikä arvoja ole.
  */
 export function pathTailForms(u: URL): { pathname: string; values: string[] } {
-  const i = u.pathname.search(/[&;]/);
-  if (i < 0) return { pathname: u.pathname, values: [] };
-  const loppu = u.pathname.slice(i + 1).replace(/;/g, "&");
-  return { pathname: u.pathname.slice(0, i), values: queryValueForms(new URL(`http://x.invalid/?${loppu}`)) };
+  // Myös koodattu erotin (%26 = &, %3B = ;, %3F = ?): valmiiksi koodatussa linkissä (…/mcp%26api_key%3D…)
+  // URL-jäsennin jättää merkit polkuun koodattuina, ja avain näkyi kohderivillä (faktantarkastus 30.12.2026, osa 64).
+  const m = /[&;]|%(?:26|3[BbFf])/.exec(u.pathname);
+  if (m === null) return { pathname: u.pathname, values: [] };
+  const raaka = u.pathname.slice(m.index + m[0].length);
+  const values = queryValueForms(new URL(`http://x.invalid/?${raaka.replace(/;/g, "&")}`));
+  // Koodatussa loppuosassa myös = ja erottimet ovat koodattuja (api_key%3Davain%26b%3D1): arvot puretusta muodosta.
+  const purettu = pura(raaka);
+  if (purettu !== undefined && purettu !== raaka) {
+    const kysely = purettu.replace(/[;?]/g, "&").replace(/#/g, "%23");
+    values.push(...queryValueForms(new URL(`http://x.invalid/?${kysely}`)));
+  }
+  return { pathname: u.pathname.slice(0, m.index), values };
 }
 
 /** decodeURIComponent, joka palauttaa undefined virheellisestä %-koodauksesta kaatumatta. */
