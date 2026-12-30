@@ -155,7 +155,13 @@ export async function main(argv: string[], io: CliIo): Promise<number> {
       }
       // Kyselyparametrien arvot (esim. ?api_key=...) käsitellään tunnettuina salaisuuksina: jos palvelin tai
       // virheilmoitus kaikuttaa ne, ne peitetään raportista samoin kuin --bearer-env-token.
-      const queryValues = queryValueForms(parsed);
+      // Kirjoitusvirhe …/mcp&api_key=… (kysely ilman ?-merkkiä) jäsentyy kelvolliseksi osoitteeksi, jolloin avain
+      // on polussa ja päätyisi raportin kohderiville sellaisenaan. Loppuosan arvot peitetään kuten kyselyarvot.
+      const polku = pathTailForms(parsed);
+      if (polku.values.length > 0) {
+        io.stderr("Varoitus: --url-osoitteen polussa on &- tai ;-merkki. Jos tarkoitit kyselyparametria, käytä ?-merkkiä (…/mcp?api_key=…). Merkin jälkeinen osa peitetään tulosteista.\n");
+      }
+      const queryValues = [...queryValueForms(parsed), ...polku.values];
       if (args.flags.has("env")) throw new UsageError("--env koskee vain stdio-palvelinta");
       const bearerEnv = one(args, "bearer-env");
       let requestInit: RequestInit | undefined;
@@ -170,7 +176,7 @@ export async function main(argv: string[], io: CliIo): Promise<number> {
       }
       if (bearerEnv === undefined) secrets = knownSecrets(queryValues);
       transport = new StreamableHTTPClientTransport(parsed, requestInit ? { requestInit } : undefined);
-      target = `${parsed.origin}${parsed.pathname}`; // ei kyselyparametreja eikä tunnuksia tulosteisiin
+      target = `${parsed.origin}${polku.pathname}`; // ei kyselyparametreja, polun &/;-loppua eikä tunnuksia tulosteisiin
     } else {
       if (args.flags.has("bearer-env")) throw new UsageError("--bearer-env koskee vain --url-palvelinta");
       const env: Record<string, string> = {};
@@ -272,6 +278,18 @@ export function queryValueForms(u: URL): string[] {
     if (ilman !== x && ilman !== "") out.push(ilman);
   }
   return out;
+}
+
+/**
+ * Polun &- tai ;-merkistä alkava loppu (kirjoitusvirhe …/mcp&api_key=… tai …/mcp;token=…): palauttaa polun ennen
+ * merkkiä tulosteisiin ja loppuosan arvot kaikissa muodoissa, joissa kyselyarvotkin peitetään. Ilman merkkiä
+ * polku palautetaan sellaisenaan eikä arvoja ole.
+ */
+export function pathTailForms(u: URL): { pathname: string; values: string[] } {
+  const i = u.pathname.search(/[&;]/);
+  if (i < 0) return { pathname: u.pathname, values: [] };
+  const loppu = u.pathname.slice(i + 1).replace(/;/g, "&");
+  return { pathname: u.pathname.slice(0, i), values: queryValueForms(new URL(`http://x.invalid/?${loppu}`)) };
 }
 
 /** decodeURIComponent, joka palauttaa undefined virheellisestä %-koodauksesta kaatumatta. */

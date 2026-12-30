@@ -4,7 +4,7 @@ import { z } from "zod";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { main, queryValueForms } from "../src/cli.js";
+import { main, pathTailForms, queryValueForms } from "../src/cli.js";
 import { NODE, fixture, makeIo } from "./helpers.js";
 
 const good = ["--", NODE, fixture("good-server.mjs")];
@@ -419,6 +419,36 @@ describe("CLI: --url-osoitteen tunnukset ja kyselyparametrit eivät päädy tulo
   });
 
   it.each([
+    ["&-merkki ilman ?-merkkiä", "/mcp&api_key=keksitty-polkuavain-123", "keksitty-polkuavain-123"],
+    [";-erotin", "/mcp;token=keksitty-polkuavain-123", "keksitty-polkuavain-123"],
+    ["nimetön arvo &-merkin jälkeen", "/mcp&keksittypolkuavain98765==", "keksittypolkuavain98765"],
+    ["kaksi parametria polussa", "/mcp&a=1&api_key=keksitty-polkuavain-123", "keksitty-polkuavain-123"],
+  ])("jäsentyvä osoite, kysely polussa ilman ?-merkkiä (%s): ei kohderivillä eikä kaikussa", async (_n, polku, salainen) => {
+    const io = makeIo();
+    expect(await main(["--url", `${base}${polku}`, "--json"], io)).toBe(1);
+    const r = JSON.parse(io.out);
+    expect(r.target).toBe(`${base}/mcp`);
+    expect(r.findings.map((x: { id: string }) => x.id)).toContain("CONNECT_FAILED");
+    expect(io.out).toContain("***");
+    expect(io.out + io.err).not.toContain(salainen);
+    expect(io.err).toContain("käytä ?-merkkiä");
+  });
+
+  it("jäsentyvä osoite, kysely polussa: tekstiraportin otsikkorivi ilman avainta", async () => {
+    const io = makeIo();
+    expect(await main(["--url", `${base}/mcp&api_key=keksitty-polkuavain-123`], io)).toBe(1);
+    expect(io.out).toContain(`mcp-doctor: ${base}/mcp\n`);
+    expect(io.out + io.err).not.toContain("keksitty-polkuavain-123");
+  });
+
+  it("polku ilman &- tai ;-merkkiä: ei varoitusta, kohde ennallaan", async () => {
+    const io = makeIo();
+    expect(await main(["--url", `${base}/mcp/v1?x=1`, "--json"], io)).toBe(1);
+    expect(JSON.parse(io.out).target).toBe(`${base}/mcp/v1`);
+    expect(io.err).not.toContain("käytä ?-merkkiä");
+  });
+
+  it.each([
     ["&-merkki ilman ?-merkkiä", "https://palvelin.invalid:eiportti/mcp&api_key=salainen-arvo-123", "'https://palvelin.invalid:eiportti/mcp'"],
     [";-erotin", "ei-osoite;token=salainen-arvo-123", "'ei-osoite'"],
   ])("jäsentymätön osoite: %s, loppua ei toisteta", async (_n, url, alku) => {
@@ -486,5 +516,29 @@ describe("queryValueForms", () => {
   });
   it("ei kyselyä: tyhjä lista", () => {
     expect(queryValueForms(new URL("https://x.invalid/mcp"))).toEqual([]);
+  });
+});
+
+describe("pathTailForms", () => {
+  it("ilman &- tai ;-merkkiä polku säilyy eikä arvoja ole", () => {
+    expect(pathTailForms(new URL("https://h.invalid/mcp/v1"))).toEqual({ pathname: "/mcp/v1", values: [] });
+  });
+
+  it("&-merkin jälkeinen arvo palautetaan ja polku katkaistaan", () => {
+    const t = pathTailForms(new URL("https://h.invalid/mcp&api_key=keksitty+avain98765"));
+    expect(t.pathname).toBe("/mcp");
+    expect(t.values).toContain("keksitty+avain98765");
+    expect(t.values).toContain("keksitty%2Bavain98765");
+  });
+
+  it(";-erottimet käsitellään kuten &", () => {
+    const t = pathTailForms(new URL("https://h.invalid/mcp;a=1;token=keksittyavain98765=="));
+    expect(t.pathname).toBe("/mcp");
+    expect(t.values).toContain("keksittyavain98765==");
+    expect(t.values).toContain("keksittyavain98765");
+  });
+
+  it("pelkkä &-merkki lopussa: polku katkaistaan, arvoja ei ole", () => {
+    expect(pathTailForms(new URL("https://h.invalid/mcp&"))).toEqual({ pathname: "/mcp", values: [] });
   });
 });
