@@ -571,3 +571,54 @@ describe("pathTailForms", () => {
     expect(pathTailForms(new URL("https://h.invalid/mcp&"))).toEqual({ pathname: "/mcp", values: [] });
   });
 });
+
+describe("CLI: --auth ja polun avain, jonka perässä on /-loppu", () => {
+  let http: Server;
+  let base: string;
+
+  beforeAll(async () => {
+    // 401 ilman WWW-Authenticatea, well-known-osoitteet 404: AUTH_RESOURCE_METADATA_MISSING listaa kokeillut osoitteet,
+    // ja wellKnown() poistaa polun loppukauttaviivan, joten avain näkyi ilman sitä (faktantarkastus 31.12.2026, osa 65).
+    http = createServer((req, res) => {
+      if (req.url?.startsWith("/.well-known/")) return res.writeHead(404).end();
+      res.writeHead(401, { "content-type": "application/json" }).end("{}");
+    });
+    await new Promise<void>((r) => http.listen(0, "127.0.0.1", r));
+    base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+  });
+
+  afterAll(() => new Promise<void>((r) => http.close(() => r())));
+
+  it.each([
+    ["koodattu & (%26) ja /-loppu", "/mcp%26api_key=keksitty98765/"],
+    ["&-merkki ja /-loppu", "/mcp&api_key=keksitty98765/"],
+    [";-erotin ja kaksi /-merkkiä", "/mcp;token=keksitty98765//"],
+    ["avaimen perässä polun osa", "/mcp%26api_key=keksitty98765/v1"],
+  ])("%s: avain ei näy AUTH-löydöksissä", async (_n, polku) => {
+    const io = makeIo();
+    await main(["--url", `${base}${polku}`, "--auth", "--json"], io);
+    const r = JSON.parse(io.out);
+    expect(r.findings.map((x: { id: string }) => x.id)).toContain("AUTH_RESOURCE_METADATA_MISSING");
+    expect(io.out + io.err).not.toContain("keksitty98765");
+    expect(io.out).toContain("***");
+  });
+
+  it("tekstiraportti: avain ei näy", async () => {
+    const io = makeIo();
+    await main(["--url", `${base}/mcp%26api_key=keksitty98765/`, "--auth"], io);
+    expect(io.out + io.err).not.toContain("keksitty98765");
+  });
+});
+
+describe("pathTailForms: /-loppu", () => {
+  it("arvo myös ilman loppukauttaviivaa ja /-osina", () => {
+    const t = pathTailForms(new URL("https://h.invalid/mcp%26api_key=keksittyavain98765/v1/"));
+    expect(t.pathname).toBe("/mcp");
+    expect(t.values).toEqual(expect.arrayContaining(["keksittyavain98765/v1/", "keksittyavain98765", "keksittyavain98765/v1"]));
+  });
+
+  it("ilman /-merkkiä arvot ennallaan", () => {
+    const t = pathTailForms(new URL("https://h.invalid/mcp&api_key=keksittyavain98765"));
+    expect(t.values.some((x) => x.includes("/"))).toBe(false);
+  });
+});

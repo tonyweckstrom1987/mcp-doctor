@@ -299,6 +299,14 @@ export function pathTailForms(u: URL): { pathname: string; values: string[] } {
     const kysely = purettu.replace(/[;?]/g, "&").replace(/#/g, "%23");
     values.push(...queryValueForms(new URL(`http://x.invalid/?${kysely}`)));
   }
+  // Avaimen perään tarttunut /-loppu (…/mcp%26api_key=avain/): --auth-tarkistuksen well-known-osoite poistaa
+  // loppukauttaviivan, jolloin avain toistui ilman sitä eikä peitto täsmännyt (faktantarkastus 31.12.2026, osa 65).
+  // Lisätään arvo ilman loppukauttaviivoja ja jokainen /-osa; alle 8 merkin osat karsii knownSecrets.
+  for (const x of [...values]) {
+    if (!x.includes("/")) continue;
+    const osat = [x.replace(/\/+$/, ""), ...x.split("/")].filter((o) => o !== "" && o !== x);
+    for (const o of osat) values.push(...encodedForms(o));
+  }
   return { pathname: u.pathname.slice(0, m.index), values };
 }
 
