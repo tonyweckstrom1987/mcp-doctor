@@ -428,6 +428,11 @@ describe("CLI: --url-osoitteen tunnukset ja kyselyparametrit eivät päädy tulo
     ["koodattu ? (%3F)", "/mcp%3Fapi_key=keksitty-polkuavain-123", "keksitty-polkuavain-123"],
     ["pienet heksat (%3f)", "/mcp%3fapi_key=keksitty-polkuavain-123", "keksitty-polkuavain-123"],
     ["kokonaan koodattu loppu", "/mcp%3Fa%3D1%26api_key%3Dkeksitty-polkuavain-123", "keksitty-polkuavain-123"],
+    ["kahdesti koodattu & (%2526)", "/mcp%2526api_key=keksitty-polkuavain-123", "keksitty-polkuavain-123"],
+    ["kahdesti koodattu ; (%253B)", "/mcp%253Btoken=keksitty-polkuavain-123", "keksitty-polkuavain-123"],
+    ["kahdesti koodattu ? pienin heksoin (%253f)", "/mcp%253fapi_key=keksitty-polkuavain-123", "keksitty-polkuavain-123"],
+    ["kahdesti koodattu loppu", "/mcp%253Fa%253D1%2526api_key%253Dkeksitty-polkuavain-123", "keksitty-polkuavain-123"],
+    ["kolmesti koodattu &", "/mcp%252526api_key%25253Dkeksitty-polkuavain-123", "keksitty-polkuavain-123"],
   ])("jäsentyvä osoite, kysely polussa ilman ?-merkkiä (%s): ei kohderivillä eikä kaikussa", async (_n, polku, salainen) => {
     const io = makeIo();
     expect(await main(["--url", `${base}${polku}`, "--json"], io)).toBe(1);
@@ -607,6 +612,24 @@ describe("CLI: --auth ja polun avain, jonka perässä on /-loppu", () => {
     const io = makeIo();
     await main(["--url", `${base}/mcp%26api_key=keksitty98765/`, "--auth"], io);
     expect(io.out + io.err).not.toContain("keksitty98765");
+  });
+});
+
+describe("pathTailForms: moneen kertaan koodattu erotin", () => {
+  it("kahdesti koodattu & ja =: arvo puretusta muodosta", () => {
+    const t = pathTailForms(new URL("https://h.invalid/mcp%2526api_key%253Dkeksittyavain98765"));
+    expect(t.pathname).toBe("/mcp");
+    expect(t.values).toContain("keksittyavain98765");
+  });
+
+  it("koodattu %-merkki ilman erotinta (%2525, %252F) ei katkaise polkua", () => {
+    expect(pathTailForms(new URL("https://h.invalid/a%2525b/mcp%252Fv1"))).toEqual({ pathname: "/a%2525b/mcp%252Fv1", values: [] });
+  });
+
+  it("virheellinen koodaus toisella purkukierroksella ei kaada", () => {
+    const t = pathTailForms(new URL("https://h.invalid/mcp%2526api_key%253Dkeksitty%25zzavain98765"));
+    expect(t.pathname).toBe("/mcp");
+    expect(t.values.length).toBeGreaterThan(0);
   });
 });
 
